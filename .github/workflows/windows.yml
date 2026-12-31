@@ -7,7 +7,7 @@ jobs:
   drives:
     strategy:
       fail-fast: false
-      matrix: { part: [tests, app] }
+      matrix: { part: [tests, app, update] }
     name: ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -17,7 +17,13 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - run: ./fetch.sh
         shell: bash
-      - name: Install WinFsp the way the app does
+      - if: matrix.part == 'update'
+        run: dotnet publish src/Parcel.Desktop -c Release -r win-x64 -p:Version=0.0.1 -o old
+      - if: matrix.part == 'update'
+        run: ./tests/update.ps1
+        shell: pwsh
+      - if: matrix.part != 'update'
+        name: Install WinFsp the way the app does
         run: dotnet test tests/Parcel.Tests --filter "FullyQualifiedName~WinFspTests"
         env: { PARCEL_INSTALL_WINFSP: "1" }
       - if: matrix.part == 'tests'
@@ -29,5 +35,5 @@ jobs:
         run: ./tests/smoke.ps1
         shell: pwsh
       - uses: actions/upload-artifact@v5
-        if: always()
+        if: always() && matrix.part != 'update'
         with: { name: "shots-${{ matrix.part }}", path: shots }
