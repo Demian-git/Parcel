@@ -1,0 +1,19 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Parcel.Desktop.MainWindow" Title="Parcel" Icon="avares://Parcel/Assets/icon.ico"
+        Width="480" Height="720" MinWidth="400" MinHeight="480" WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="Auto,*">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="24,16,16,0" Height="40">
+      <Button x:Name="Back" Classes="icon" Margin="-8,0,4,0" IsVisible="False" ToolTip.Tip="뒤로" AutomationProperties.Name="뒤로">
+        <Viewbox Width="20"><Path Classes="icon" Data="{StaticResource IconBack}" /></Viewbox>
+      </Button>
+      <Image x:Name="Brand" Grid.Column="1" Source="avares://Parcel/Assets/icon.png" Width="24" Height="24" Margin="0,0,8,0" />
+      <TextBlock x:Name="TopTitle" Grid.Column="2" Classes="h4" VerticalAlignment="Center" />
+      <Button x:Name="OpenSettings" Grid.Column="3" Classes="icon" ToolTip.Tip="설정" AutomationProperties.Name="설정">
+        <Viewbox Width="20"><Path Classes="icon" Data="{StaticResource IconSettings}" /></Viewbox>
+      </Button>
+    </Grid>
+    <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <ContentControl x:Name="Page" Margin="24" HorizontalContentAlignment="Stretch" />
+    </ScrollViewer>
+  </Grid>
+</Window>

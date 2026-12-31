@@ -1,0 +1,36 @@
+<local:Page xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Parcel.Desktop"
+            x:Class="Parcel.Desktop.SettingsPage">
+  <StackPanel Spacing="24">
+    <Grid x:Name="StartupPart" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <StackPanel Spacing="4">
+        <TextBlock Text="Windows와 함께 시작" />
+        <TextBlock Classes="small wrap" Text="로그인하면 드라이브가 바로 나타납니다." />
+      </StackPanel>
+      <ToggleSwitch x:Name="WithWindows" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="Windows와 함께 시작" />
+    </Grid>
+
+    <StackPanel Spacing="8">
+      <TextBlock Text="이 PC에 남겨 둘 파일" />
+      <TextBlock Classes="small wrap" Text="읽은 파일을 이만큼 이 PC에 두면, 다시 열 때 서버의 디스크를 깨우지 않습니다. 넘치면 오래된 것부터 지웁니다." />
+      <ComboBox x:Name="Cache" AutomationProperties.Name="드라이브마다 남겨 둘 크기" />
+      <TextBlock x:Name="CacheNote" Classes="small wrap" />
+    </StackPanel>
+
+    <StackPanel Spacing="8">
+      <TextBlock Text="폴더 목록을 다시 확인하는 간격" />
+      <TextBlock Classes="small wrap" Text="다른 기기에서 바꾼 파일이 이 안에 보입니다. 길수록 서버가 더 오래 쉽니다. 드라이브 옆의 새로 읽기를 누르면 바로 확인합니다." />
+      <ComboBox x:Name="Listing" AutomationProperties.Name="목록 확인 간격" />
+    </StackPanel>
+
+    <Border Classes="line" />
+    <StackPanel Spacing="8">
+      <TextBlock x:Name="VersionText" />
+      <TextBlock x:Name="UpdateNote" Classes="small wrap" Text="12시간마다 새 버전이 있는지 GitHub에서 확인합니다." />
+      <WrapPanel ItemSpacing="8" LineSpacing="8">
+        <Button x:Name="CheckUpdate" Content="업데이트 확인" />
+        <Button x:Name="QuitApp" Classes="danger" Content="Parcel 종료" ToolTip.Tip="드라이브도 사라집니다" />
+      </WrapPanel>
+      <TextBlock Classes="small wrap" Margin="0,8,0,0" Text="드라이브는 rclone(rclone.org)과 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos(github.com/winfsp/winfsp)로 만듭니다." />
+    </StackPanel>
+  </StackPanel>
+</local:Page>

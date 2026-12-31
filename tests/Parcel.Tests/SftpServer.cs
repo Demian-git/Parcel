@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Parcel.Core;
+
+namespace Parcel.Tests;
+
+/// <summary>
+/// A real SFTP server on this PC with a folder of its own: OpenSSH where it is installed, or the one inside rclone,
+/// which knows no free space and has the folder as its root.
+/// </summary>
+public sealed class SftpServer : IDisposable
+{
+    public static readonly bool HasOpenSsh = File.Exists("/usr/sbin/sshd");
+    public static readonly Rclone Rclone = Tool();
+
+    readonly Process process;
+    readonly bool open;
+    public string Home { get; } = Directory.CreateTempSubdirectory("parcel-test-").FullName;
+    /// <summary>The folder the drives show, on this PC's own disk.</summary>
+    public string Files { get; }
+    /// <summary>The same folder as the server calls it.</summary>
+    public string Remote => open ? Files : "";
+    public string Key { get; }
+    public string HostKeyFile { get; }
+    public int Port { get; }
+
+    public SftpServer(bool openSsh, string? hostKey = null, int port = 0)
+    {
+        open = openSsh;
+        Files = Directory.CreateDirectory(Path.Combine(Home, "files")).FullName;
+        Key = KeyFiles.Create(Path.Combine(Home, "keys"));
+        HostKeyFile = hostKey ?? KeyFiles.Create(Path.Combine(Home, "host"));
+        Port = port > 0 ? port : FreePort();
+        var allowed = Path.Combine(Home, "authorized_keys");
+        File.Copy(Key + ".pub", allowed);
+
+        if (openSsh)
+        {
+            var config = Path.Combine(Home, "sshd.conf");
+            File.WriteAllText(config, $"""
+                Port {Port}
+                ListenAddress 127.0.0.1
+                HostKey {HostKeyFile}
+                AuthorizedKeysFile {allowed}
+                StrictModes no
+                UsePAM no
+                PidFile none
+                PasswordAuthentication no
+                Subsystem sftp internal-sftp
+                """);
+            process = Process.Start(new ProcessStartInfo("/usr/sbin/sshd", ["-D", "-e", "-f", config]) { RedirectStandardError = true })!;
+        }
+        else
+            process = Process.Start(Rclone.Start(["serve", "sftp", Files, "--addr", $"127.0.0.1:{Port}", "--key", HostKeyFile, "--authorized-keys", allowed, "--config", "", "-v"]))!;
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginErrorReadLine();
+        for (var i = 0; i < 100; i++)
+            try { using var probe = new TcpClient("127.0.0.1", Port); return; }
+            catch (SocketException) { Thread.Sleep(50); }
+        throw new InvalidOperationException("The test server did not start.");
+    }
+
+    public Server Server(string name = "시험 서버") => new() { Name = name, Host = "127.0.0.1", Port = Port, User = Environment.UserName, KeyFile = Key };
+
+    public void Dispose()
+    {
+        process.Kill(entireProcessTree: true);
+        process.WaitForExit();
+        process.Dispose();
+        try { Directory.Delete(Home, true); } catch (IOException) { }
+    }
+
+    static int FreePort()
+    {
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        return ((IPEndPoint)probe.LocalEndpoint).Port;
+    }
+
+    static Rclone Tool()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "Directory.Build.props"))) root = Path.GetDirectoryName(root)!;
+        using var zip = File.OpenRead(Path.Combine(root, "vendor", OperatingSystem.IsWindows() ? "rclone-windows.zip" : "rclone-linux.zip"));
+        return Rclone.Unpack(zip, Path.Combine(root, "vendor", "unpacked"), TimeSpan.FromSeconds(5));
+    }
+}

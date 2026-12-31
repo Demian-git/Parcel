@@ -1,0 +1,40 @@
+<local:Page xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Parcel.Desktop"
+            x:Class="Parcel.Desktop.DrivePage">
+  <StackPanel Spacing="24">
+    <Grid ColumnDefinitions="96,*" ColumnSpacing="8">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="label" Text="문자" />
+        <ComboBox x:Name="Letter" AutomationProperties.Name="드라이브 문자" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Spacing="8">
+        <TextBlock Classes="label" Text="이름 (선택)" />
+        <TextBox x:Name="DriveName" MaxLength="40" AutomationProperties.Name="드라이브 이름" />
+      </StackPanel>
+    </Grid>
+
+    <StackPanel Spacing="8">
+      <TextBlock Classes="label" Text="서버의 폴더" />
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+        <TextBox x:Name="Folder" PlaceholderText="홈 폴더" AutomationProperties.Name="서버의 폴더" />
+        <Button x:Name="Up" Grid.Column="1" Width="40" Padding="0" ToolTip.Tip="위 폴더" AutomationProperties.Name="위 폴더">
+          <Viewbox Width="18"><Path Classes="icon" Data="{StaticResource IconUp}" /></Viewbox>
+        </Button>
+        <Button x:Name="HomeFolder" Grid.Column="2" Content="홈" />
+        <Button x:Name="Root" Grid.Column="3" Content="/" Width="40" Padding="0" ToolTip.Tip="맨 위 폴더" AutomationProperties.Name="맨 위 폴더" />
+      </Grid>
+      <Border Classes="card" Height="264">
+        <Panel>
+          <ScrollViewer x:Name="ListScroll"><StackPanel x:Name="Folders" /></ScrollViewer>
+          <TextBlock x:Name="ListNote" Classes="small wrap" Margin="16" />
+        </Panel>
+      </Border>
+    </StackPanel>
+
+    <Border x:Name="Problem" Classes="notice bad" IsVisible="False"><TextBlock x:Name="ProblemText" TextWrapping="Wrap" /></Border>
+    <WrapPanel ItemSpacing="8" LineSpacing="8">
+      <Button x:Name="Save" Classes="primary" />
+      <Button x:Name="Remove" Classes="danger" Content="드라이브 지우기" IsVisible="False" />
+    </WrapPanel>
+    <TextBlock x:Name="RemoveNote" Classes="small wrap" IsVisible="False" />
+  </StackPanel>
+</local:Page>

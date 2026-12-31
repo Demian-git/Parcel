@@ -1,0 +1,26 @@
+# Real drive letters, which only a real Windows can show.
+name: Windows
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  drives:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: ./fetch.sh
+        shell: bash
+      - name: Install WinFsp the way the app does
+        run: dotnet test tests/Parcel.Tests --filter "FullyQualifiedName~WinFspTests"
+        env: { PARCEL_INSTALL_WINFSP: "1" }
+      - run: dotnet test tests/Parcel.Tests --logger "console;verbosity=normal"
+        env: { PARCEL_SHOTS: "${{ github.workspace }}/shots" }
+      - run: dotnet publish src/Parcel.Desktop -c Release -r win-x64 -o dist
+      - run: ./tests/smoke.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }

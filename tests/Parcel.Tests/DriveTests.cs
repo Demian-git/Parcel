@@ -1,0 +1,278 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Parcel.Core;
+using Xunit;
+
+namespace Parcel.Tests;
+
+/// <summary>
+/// Real drives on a real SFTP server: on Windows letters through WinFsp, on Linux folders through FUSE.
+/// One class for each test, as only classes run at the same time.
+/// </summary>
+public abstract class DriveTests : IAsyncDisposable
+{
+    protected readonly string home = Directory.CreateTempSubdirectory("parcel-home-").FullName;
+    protected readonly Places places;
+    protected readonly List<SftpServer> servers = [];
+    protected Drives drives;
+
+    protected DriveTests()
+    {
+        places = new Places(home);
+        drives = new Drives(SftpServer.Rclone, places);
+    }
+
+    public static TheoryData<bool> Kinds => SftpServer.HasOpenSsh ? [true, false] : [false];
+
+    protected SftpServer Serve(bool openSsh)
+    {
+        var server = new SftpServer(openSsh);
+        servers.Add(server);
+        return server;
+    }
+
+    static readonly Queue<string> Letters = new(["X", "Y", "Z", "W", "V", "U", "T", "S", "R", "Q", "P", "O", "N", "M"]);
+    protected static string Letter()
+    {
+        // On Windows letters are shared by all tests, so each takes the next free one.
+        lock (Letters) { var letter = Letters.Dequeue(); Letters.Enqueue(letter); return letter; }
+    }
+
+    protected async Task<(DriveMount Mount, string Path)> MountAsync(SftpServer sftp, Server? server = null, string? folder = null)
+    {
+        if (server is null)
+        {
+            server = sftp.Server();
+            Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+            await drives.PutAsync(server);
+        }
+        var drive = new Drive { Letter = Letter(), Name = "사진 " + Server.NewId(), Folder = folder ?? sftp.Remote };
+        Assert.True(await drives.PutAsync(server, drive));
+        var mount = drives[drive];
+        await Until(() => mount.Status.State is DriveState.Active or DriveState.Resting or DriveState.Failed, mount);
+        Assert.Null(mount.Status.Trouble);
+        return (mount, mount.Target + Path.DirectorySeparatorChar);
+    }
+
+    protected static async Task Until(Func<bool> done, DriveMount mount, int seconds = 30)
+    {
+        var limit = Stopwatch.StartNew();
+        while (!done())
+        {
+            if (limit.Elapsed.TotalSeconds > seconds) Assert.Fail("Still " + mount.Status);
+            await Task.Delay(100);
+            await mount.RefreshAsync();
+        }
+    }
+
+    protected static void Lock(string key, string passphrase)
+    {
+        var start = new ProcessStartInfo("ssh-keygen", ["-q", "-p", "-P", "", "-N", passphrase, "-f", key]);
+        using var process = Process.Start(start)!;
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await drives.DisposeAsync();
+        foreach (var server in servers) server.Dispose();
+        try { Directory.Delete(home, true); } catch (IOException) { }
+    }
+}
+
+public sealed class RoundTripTests : DriveTests
+{
+    [Theory, MemberData(nameof(Kinds))]
+    public async Task Files_go_both_ways_and_stay_the_same(bool openSsh)
+    {
+        var sftp = Serve(openSsh);
+        var big = RandomNumberGenerator.GetBytes(30_000_000);
+        File.WriteAllBytes(Path.Combine(sftp.Files, "big.bin"), big);
+        var (mount, path) = await MountAsync(sftp);
+
+        Assert.Equal(SHA256.HashData(big), SHA256.HashData(File.ReadAllBytes(path + "big.bin")));
+        Directory.CreateDirectory(path + "새 폴더");
+        File.WriteAllBytes(path + "새 폴더/복사본.bin", big);
+        // The way editors save: a new file takes the place of the old one.
+        File.WriteAllText(path + "글.txt", "처음");
+        File.WriteAllText(path + "글.tmp", "나중");
+        File.Move(path + "글.tmp", path + "글.txt", overwrite: true);
+        File.Delete(path + "big.bin");
+        await Until(() => mount.Status.Uploads == 0 && File.Exists(Path.Combine(sftp.Files, "글.txt")) && File.Exists(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")), mount);
+
+        Assert.Equal("나중", File.ReadAllText(Path.Combine(sftp.Files, "글.txt")));
+        Assert.Equal(big, File.ReadAllBytes(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")));
+        Assert.False(File.Exists(Path.Combine(sftp.Files, "big.bin")));
+        Assert.False(File.Exists(Path.Combine(sftp.Files, "글.tmp")));
+    }
+}
+
+public sealed class RestTests : DriveTests
+{
+    [Theory, MemberData(nameof(Kinds))]
+    public async Task An_unused_drive_lets_the_server_rest_and_wakes_by_itself(bool openSsh)
+    {
+        drives.Settings.ListSeconds = 3600;
+        var sftp = Serve(openSsh);
+        File.WriteAllText(Path.Combine(sftp.Files, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(sftp.Files, "b.txt"), "b");
+        var (mount, path) = await MountAsync(sftp);
+        Assert.Equal("a", File.ReadAllText(path + "a.txt"));
+        await mount.RefreshAsync();
+        Assert.Equal(DriveState.Active, mount.Status.State);
+
+        // Windows keeps looking at a drive: its listing, its files' dates, its free space. None of it may hold the connection.
+        var watch = Stopwatch.StartNew();
+        while (mount.Status.State != DriveState.Resting)
+        {
+            Assert.True(watch.Elapsed < SftpServer.Rclone.IdleTimeout * 3, "The connection stays open.");
+            Look();
+            await Task.Delay(500);
+            await mount.RefreshAsync();
+        }
+        for (var i = 0; i < 10; i++)
+        {
+            Look();
+            await Task.Delay(100);
+            await mount.RefreshAsync();
+            Assert.Equal(DriveState.Resting, mount.Status.State);
+        }
+        Assert.Equal("b", File.ReadAllText(path + "b.txt"));
+        await mount.RefreshAsync();
+        Assert.Equal(DriveState.Active, mount.Status.State);
+
+        void Look()
+        {
+            Assert.Equal(2, Directory.GetFiles(path).Length);
+            _ = File.GetLastWriteTime(path + "b.txt");
+            _ = File.Exists(path + "desktop.ini");
+            _ = new DriveInfo(path).AvailableFreeSpace;
+        }
+    }
+}
+
+public sealed class PendingTests : DriveTests
+{
+    [Fact]
+    public async Task What_was_not_uploaded_goes_on_after_the_drive_was_off_also_with_a_passphrase()
+    {
+        var sftp = Serve(SftpServer.HasOpenSsh);
+        var server = sftp.Server();
+        Lock(sftp.Key, "비밀 pass'word");
+        server.Passphrase = Secret.Protect("비밀 pass'word");
+        Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+        await drives.PutAsync(server);
+        var (mount, path) = await MountAsync(sftp, server);
+
+        File.WriteAllText(path + "늦은 파일.txt", "아직 안 올라감");
+        await mount.StopAsync();
+        Assert.False(File.Exists(Path.Combine(sftp.Files, "늦은 파일.txt")), "Uploaded too soon for this test.");
+        Assert.Equal(1, mount.Status.Uploads);
+        // Neither moving nor removing the drive may lose it.
+        var drive = mount.Drive;
+        Assert.False(await drives.RemoveAsync(server, drive));
+        await mount.StopAsync();
+
+        // A new start of the program, which knows only what is on the disk.
+        drives = new Drives(SftpServer.Rclone, places);
+        drives.StartAll();
+        await Until(() => File.Exists(Path.Combine(sftp.Files, "늦은 파일.txt")), drives.All.Single());
+        await Until(() => drives.All.Single().Status is { State: DriveState.Active or DriveState.Resting, Uploads: 0 }, drives.All.Single());
+        Assert.Equal("아직 안 올라감", File.ReadAllText(Path.Combine(sftp.Files, "늦은 파일.txt")));
+        Assert.True(await drives.RemoveAsync(drives.Settings.Servers[0]));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(places.Cache, "vfs")));
+    }
+}
+
+public sealed class SeveralTests : DriveTests
+{
+    [Fact]
+    public async Task Several_servers_have_several_drives_at_once()
+    {
+        var (one, two) = (Serve(SftpServer.HasOpenSsh), Serve(false));
+        Directory.CreateDirectory(Path.Combine(one.Files, "안쪽"));
+        File.WriteAllText(Path.Combine(one.Files, "안쪽", "1.txt"), "하나");
+        File.WriteAllText(Path.Combine(two.Files, "2.txt"), "둘");
+        var a = await MountAsync(one);
+        var b = await MountAsync(one, a.Mount.Server, (one.Remote + "/안쪽").TrimStart(one.Remote.Length == 0 ? '/' : '\0'));
+        var c = await MountAsync(two);
+        Assert.Equal("하나", File.ReadAllText(b.Path + "1.txt"));
+        Assert.Equal("둘", File.ReadAllText(c.Path + "2.txt"));
+
+        await drives.SwitchAsync(b.Mount.Drive, false);
+        Assert.False(File.Exists(b.Path + "1.txt"));
+        Assert.True(File.Exists(Path.Combine(a.Path, "안쪽", "1.txt")));
+        await drives.SwitchAsync(b.Mount.Drive, true);
+        await Until(() => File.Exists(b.Path + "1.txt"), b.Mount);
+    }
+}
+
+public sealed class AwayTests : DriveTests
+{
+    [Fact]
+    public async Task A_server_that_was_away_is_found_again()
+    {
+        var sftp = Serve(SftpServer.HasOpenSsh);
+        var server = sftp.Server();
+        Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+        var hostKey = Path.Combine(home, "host");
+        File.Copy(sftp.HostKeyFile, hostKey);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(hostKey, UnixFileMode.UserRead);
+        var key = Path.Combine(home, "key");
+        File.Copy(sftp.Key, key);
+        server.KeyFile = key;
+        sftp.Dispose();
+        servers.Remove(sftp);
+
+        await drives.PutAsync(server);
+        var drive = new Drive { Letter = Letter() };
+        await drives.PutAsync(server, drive);
+        await Until(() => drives[drive].Status.State == DriveState.Waiting, drives[drive]);
+        Assert.Equal(TroubleKind.Unreachable, drives[drive].Status.Trouble!.Kind);
+
+        using var back = new SftpServer(SftpServer.HasOpenSsh, hostKey, sftp.Port);
+        File.Copy(back.Key, key, overwrite: true);
+        drives.TryNow();
+        await Until(() => drives[drive].Status.State is DriveState.Active or DriveState.Resting, drives[drive]);
+        await drives.StopAllAsync();
+    }
+}
+
+public sealed class CheckTests : DriveTests
+{
+    [Theory, MemberData(nameof(Kinds))]
+    public async Task The_check_says_what_is_wrong(bool openSsh)
+    {
+        var sftp = Serve(openSsh);
+        Directory.CreateDirectory(Path.Combine(sftp.Files, "영화"));
+        Directory.CreateDirectory(Path.Combine(sftp.Files, ".숨김"));
+        var server = sftp.Server();
+        var (folders, trouble) = await drives.Check.FoldersAsync(server, sftp.Remote);
+        Assert.Null(trouble);
+        Assert.Equal(["영화", ".숨김"], folders);
+        Assert.StartsWith("ECDSA 256 SHA256:", ServerCheck.Fingerprint(server.HostKeys));
+
+        async Task Is(TroubleKind kind, Action<Server> change, string path = "")
+        {
+            var other = sftp.Server();
+            other.HostKeys = server.HostKeys;
+            change(other);
+            Assert.Equal(kind, (await drives.Check.FoldersAsync(other, path)).Trouble?.Kind);
+        }
+        var strange = KeyFiles.Create(Path.Combine(home, "strange"));
+        var locked = KeyFiles.Create(Path.Combine(home, "locked"));
+        Lock(locked, "x");
+        await Task.WhenAll(
+            Is(TroubleKind.KeyRefused, s => s.KeyFile = strange),
+            Is(TroubleKind.HostKeyChanged, s => s.HostKeys = string.Join(' ', File.ReadAllText(strange + ".pub").Split(' ')[..2])),
+            Is(TroubleKind.Passphrase, s => s.KeyFile = locked),
+            Is(TroubleKind.Passphrase, s => (s.KeyFile, s.Passphrase) = (locked, Secret.Protect("y"))),
+            Is(TroubleKind.KeyFile, s => s.KeyFile = strange + ".pub"),
+            Is(TroubleKind.KeyFile, s => s.KeyFile = Path.Combine(home, "none")),
+            Is(TroubleKind.Unreachable, s => s.Port = 1),
+            Is(TroubleKind.Unreachable, s => s.Host = "parcel.invalid"),
+            Is(TroubleKind.Folder, _ => { }, sftp.Remote + "/없는 폴더"));
+        Assert.Empty(Directory.GetFiles(places.Configs));
+    }
+}

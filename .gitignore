@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+/vendor/
+/inbox/
+/.ai-log/
+.vs/
+.idea/
+*.user
+*.pem

@@ -1,0 +1,150 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using Parcel.Core;
+using Parcel.Desktop;
+using Parcel.Tests;
+using Xunit;
+
+[assembly: AvaloniaTestApplication(typeof(HeadlessApp))]
+
+namespace Parcel.Tests;
+
+public static class HeadlessApp
+{
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+}
+
+/// <summary>The window as a user goes through it, with a real server behind. PARCEL_SHOTS keeps a picture of each step.</summary>
+public sealed class WindowTests : IAsyncDisposable
+{
+    readonly string home = Directory.CreateTempSubdirectory("parcel-window-").FullName;
+    readonly SftpServer sftp = new(SftpServer.HasOpenSsh);
+    readonly Places places;
+    readonly Drives drives;
+    readonly MainWindow window;
+
+    public WindowTests()
+    {
+        places = new Places(home);
+        drives = new Drives(SftpServer.Rclone, places);
+        window = new MainWindow(drives, places);
+        drives.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(window.Refresh);
+    }
+
+    [AvaloniaFact]
+    public async Task A_first_server_and_drive()
+    {
+        foreach (var name in new[] { "사진", "영화", "문서", ".config" }) Directory.CreateDirectory(Path.Combine(sftp.Files, name));
+        File.WriteAllText(Path.Combine(sftp.Files, "사진", "바다.txt"), "파도");
+        window.Show();
+        Shot("1-empty");
+
+        Click(Get<Button>("AddServer"));
+        Get<TextBox>("Host").Text = "";
+        Get<TextBox>("KeyFile").Text = sftp.Key;
+        Click(Get<Button>("Save"));
+        Assert.Equal("서버 주소를 입력하세요.", Get<TextBlock>("ProblemText").Text);
+        (Get<TextBox>("Host").Text, Get<TextBox>("Port").Text, Get<TextBox>("User").Text, Get<TextBox>("ServerName").Text) = ("127.0.0.1", "1", Environment.UserName, "집 서버");
+        Click(Get<Button>("Save"));
+        await Until(() => Get<Border>("Problem").IsVisible);
+        Shot("2-refused");
+        Get<TextBox>("Port").Text = sftp.Port.ToString();
+        Click(Get<Button>("Save"));
+        await Until(() => Get<Border>("FirstTime").IsVisible);
+        Assert.StartsWith("ECDSA 256 SHA256:", Get<SelectableTextBlock>("Print").Text);
+        Assert.Empty(drives.Settings.Servers);
+        Shot("3-fingerprint");
+
+        Click(Get<Button>("Save"));
+        await Until(() => window.GetVisualDescendants().OfType<TextBox>().Any(b => b.Name == "Folder"));
+        Get<TextBox>("Folder").Text = sftp.Remote;
+        Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+        await Until(() => Get<StackPanel>("Folders").Children.Count == 4);
+        Shot("4-folders");
+        Click((Button)Get<StackPanel>("Folders").Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진")));
+        Assert.EndsWith("사진", Get<TextBox>("Folder").Text);
+        Click(Get<Button>("Save"));
+
+        await Until(() => drives.All.SingleOrDefault()?.Status.State is DriveState.Active or DriveState.Resting);
+        var mount = drives.All.Single();
+        Assert.Equal("파도", File.ReadAllText(Path.Combine(mount.Target + Path.DirectorySeparatorChar, "바다.txt")));
+        Assert.Equal("집 서버", drives.Settings.Servers.Single().Name);
+        await Until(() => Texts().Contains("사용 중"));
+        Shot("5-drive");
+        await Until(() => Texts().Contains("쉬는 중"));
+
+        // Off and on again with its switch.
+        var on = window.GetVisualDescendants().OfType<ToggleSwitch>().Single();
+        on.IsChecked = false;
+        await Until(() => Texts().Contains("꺼짐"));
+        Assert.False(SettingsFile.Load(places.Settings).Drives.Single().Drive.On);
+
+        Click(window.FindControl<Button>("OpenSettings")!);
+        Shot("6-settings");
+        window.GoHome();
+        Click(window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"{mount.Drive.Letter}: 드라이브 고치기"));
+        Shot("7-edit");
+        Click(Get<Button>("Remove"));
+        Assert.Single(drives.Settings.Drives);
+        Click(Get<Button>("Remove"));
+        await Until(() => !drives.Settings.Drives.Any());
+    }
+
+    [AvaloniaFact]
+    public void Every_state_of_a_drive_is_told()
+    {
+        // Drives of servers that are not there, for a picture of a full list.
+        drives.Settings.Servers.Add(new Server { Name = "집 NAS", Host = "nas.example.com", User = "kim", Drives = { new Drive { Letter = "X", Folder = "/data/사진", On = false }, new Drive { Letter = "Y", Folder = "/data/영화", On = false } } });
+        drives.Settings.Servers.Add(new Server { Name = "회사", Host = "files.example.com", Port = 2222, User = "minji", KeyFile = "/none", Drives = { new Drive { Letter = "Z", Name = "공유 문서", Folder = "/srv/share", On = false } } });
+        drives.Save();
+        var full = new Drives(SftpServer.Rclone, places);
+        var second = new MainWindow(full, places);
+        second.Show();
+        Assert.Equal(3, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
+        Shot("8-servers", second);
+        second.Close();
+    }
+
+    IEnumerable<string?> Texts() => window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text);
+
+    T Get<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
+
+    static void Click(Button button)
+    {
+        Assert.True(button.IsEffectivelyEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // A new page is only there to be found once it is laid out.
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
+
+    async Task Until(Func<bool> done)
+    {
+        for (var i = 0; !done(); i++)
+        {
+            Assert.True(i < 300, "Waited too long. On screen: " + string.Join(" / ", Texts()));
+            await Task.Delay(100);
+            await drives.RefreshAsync();
+        }
+    }
+
+    void Shot(string name, Window? of = null)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        if (Environment.GetEnvironmentVariable("PARCEL_SHOTS") is not { Length: > 0 } folder) return;
+        Directory.CreateDirectory(folder);
+        (of ?? window).CaptureRenderedFrame()!.Save(Path.Combine(folder, name + ".png"), PngBitmapEncoderOptions.Default);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await drives.DisposeAsync();
+        sftp.Dispose();
+        try { Directory.Delete(home, true); } catch (IOException) { }
+    }
+}
