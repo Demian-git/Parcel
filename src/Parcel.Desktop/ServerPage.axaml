@@ -1,50 +1,60 @@
 <local:Page xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Parcel.Desktop"
             x:Class="Parcel.Desktop.ServerPage">
-  <StackPanel Spacing="24">
-    <StackPanel x:Name="Known" Spacing="8" IsVisible="False">
-      <TextBlock Classes="label" Text="SSH 설정에서 가져오기" />
-      <WrapPanel x:Name="KnownHosts" ItemSpacing="8" LineSpacing="8" />
-    </StackPanel>
+  <!-- As wide as is good to read, and in line with the title -->
+  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="656" /></Grid.ColumnDefinitions>
+  <StackPanel Spacing="16">
+    <Border Classes="card" Padding="20,16,20,20">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,Auto" Height="30">
+          <TextBlock Classes="h4" Text="접속 정보" VerticalAlignment="Center" />
+          <Button x:Name="Import" Grid.Column="1" Classes="link" Content="SSH 설정에서 가져오기" Margin="0,0,-8,0" ToolTip.Tip="이 PC의 .ssh/config에 적힌 서버 중에서 고릅니다" />
+        </Grid>
+        <Grid ColumnDefinitions="*,96" ColumnSpacing="12">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="주소" />
+            <TextBox x:Name="Host" PlaceholderText="nas.example.com" AutomationProperties.Name="주소" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6">
+            <TextBlock Classes="label" Text="포트" />
+            <TextBox x:Name="Port" MaxLength="5" PlaceholderText="22" AutomationProperties.Name="포트" />
+          </StackPanel>
+        </Grid>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="사용자 이름" />
+            <TextBox x:Name="User" AutomationProperties.Name="사용자 이름" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6">
+            <TextBlock Classes="label" Text="보여 줄 이름 (선택)" />
+            <TextBox x:Name="ServerName" MaxLength="40" PlaceholderText="집 NAS" AutomationProperties.Name="보여 줄 이름" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
 
-    <StackPanel Spacing="16">
-      <Grid ColumnDefinitions="*,96" ColumnSpacing="8">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="label" Text="주소" />
-          <TextBox x:Name="Host" PlaceholderText="nas.example.com 또는 192.168.0.10" AutomationProperties.Name="주소" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Spacing="8">
-          <TextBlock Classes="label" Text="포트" />
-          <TextBox x:Name="Port" MaxLength="5" AutomationProperties.Name="포트" />
-        </StackPanel>
-      </Grid>
-      <StackPanel Spacing="8">
-        <TextBlock Classes="label" Text="사용자 이름" />
-        <TextBox x:Name="User" AutomationProperties.Name="사용자 이름" />
-      </StackPanel>
-      <StackPanel Spacing="8">
-        <TextBlock Classes="label" Text="서버 이름 (선택)" />
-        <TextBox x:Name="ServerName" MaxLength="40" PlaceholderText="탐색기에 보일 이름" AutomationProperties.Name="서버 이름" />
-      </StackPanel>
-      <StackPanel Spacing="8">
-        <TextBlock Classes="label" Text="비밀키" />
-        <TextBox x:Name="KeyFile" PlaceholderText="비밀키 파일" AutomationProperties.Name="비밀키 파일" />
-        <WrapPanel ItemSpacing="8" LineSpacing="8">
-          <Button x:Name="PickKey" Content="파일 고르기" />
-          <Button x:Name="MakeKey" Content="새로 만들기" />
-          <Button x:Name="CopyPublic" Content="공개키 복사" IsVisible="False" />
-        </WrapPanel>
+    <Border Classes="card" Padding="20,16,20,20">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,Auto,Auto" Height="30">
+          <TextBlock Classes="h4" Text="비밀키" VerticalAlignment="Center" />
+          <Button x:Name="CopyPublic" Grid.Column="1" Classes="link" Content="공개키 복사" IsVisible="False" />
+          <Button x:Name="MakeKey" Grid.Column="2" Classes="link" Content="새 키 만들기" Margin="0,0,-8,0" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox x:Name="KeyFile" PlaceholderText="비밀키 파일" AutomationProperties.Name="비밀키 파일" />
+          <Button x:Name="PickKey" Grid.Column="1" Content="찾아보기" Height="36" />
+        </Grid>
         <TextBlock x:Name="KeyNote" Classes="small wrap" IsVisible="False" />
+        <StackPanel x:Name="PassphrasePart" Spacing="6" IsVisible="False">
+          <TextBlock Classes="label" Text="키 암호" />
+          <TextBox x:Name="Passphrase" PasswordChar="•" AutomationProperties.Name="키 암호" />
+          <TextBlock Classes="small wrap" Text="이 Windows 계정만 읽을 수 있게 암호화해서 저장합니다." />
+        </StackPanel>
       </StackPanel>
-      <StackPanel x:Name="PassphrasePart" Spacing="8" IsVisible="False">
-        <TextBlock Classes="label" Text="키 암호" />
-        <TextBox x:Name="Passphrase" PasswordChar="•" AutomationProperties.Name="키 암호" />
-        <TextBlock Classes="small wrap" Text="이 Windows 계정만 읽을 수 있게 암호화해서 저장합니다." />
-      </StackPanel>
-    </StackPanel>
+    </Border>
 
     <Border x:Name="FirstTime" Classes="notice info" IsVisible="False">
       <StackPanel Spacing="8">
-        <TextBlock Text="연결됐습니다. 처음 보는 서버이니 지문을 확인하세요" TextWrapping="Wrap" />
+        <TextBlock Text="연결됐습니다. 처음 보는 서버이니 지문을 확인하세요" FontWeight="SemiBold" TextWrapping="Wrap" />
         <SelectableTextBlock x:Name="Print" Classes="mono" FontSize="13" TextWrapping="Wrap" />
         <TextBlock Classes="small wrap" Text="다음부터 이 지문이 다르면 연결하지 않습니다. 서버의 지문은 서버에서 ssh-keygen -lf 로 볼 수 있습니다." />
       </StackPanel>
@@ -57,11 +67,15 @@
       </StackPanel>
     </Border>
 
-    <WrapPanel ItemSpacing="8" LineSpacing="8">
-      <Button x:Name="Save" Classes="primary" />
-      <Button x:Name="SaveAnyway" Content="확인 없이 저장" IsVisible="False" />
-      <Button x:Name="Remove" Classes="danger" Content="서버 지우기" IsVisible="False" />
-    </WrapPanel>
     <TextBlock x:Name="RemoveNote" Classes="small wrap" IsVisible="False" />
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button x:Name="Remove" Classes="danger" Content="서버 지우기" IsVisible="False" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="Cancel" Content="취소" />
+        <Button x:Name="SaveAnyway" Content="확인 없이 저장" IsVisible="False" />
+        <Button x:Name="Save" Classes="primary" />
+      </StackPanel>
+    </Grid>
   </StackPanel>
+  </Grid>
 </local:Page>

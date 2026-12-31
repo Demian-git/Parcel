@@ -1,5 +1,8 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Parcel.Core;
 
@@ -9,6 +12,10 @@ namespace Parcel.Desktop;
 public abstract class Page : UserControl
 {
     public string Title { get; protected init; } = "";
+    /// <summary>A line under the title.</summary>
+    public string Note { get; protected init; } = "";
+    /// <summary>The server whose link on the left stands for this page.</summary>
+    public Server? About { get; protected init; }
     public virtual void Refresh() { }
 }
 
@@ -18,6 +25,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer look = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly Updater updater = new("Parcel.exe");
     DispatcherTimer? daily;
+    string linked = "";
 
     public Drives Drives { get; }
     public Places Places { get; }
@@ -29,7 +37,11 @@ public partial class MainWindow : Window
         (Drives, Places) = (drives, places);
         InitializeComponent();
         home = new HomePage(this);
-        Back.Click += (_, _) => GoHome();
+        Link(OpenHome, "IconDrive", "드라이브");
+        Link(AddServer, "IconPlus", "서버 추가");
+        Link(OpenSettings, "IconSettings", "설정");
+        OpenHome.Click += (_, _) => GoHome();
+        AddServer.Click += (_, _) => Go(new ServerPage(this, null));
         OpenSettings.Click += (_, _) => Go(new SettingsPage(this));
         KeyDown += (_, e) => { if (e.Key == Key.Escape && Page.Content != home) { GoHome(); e.Handled = true; } };
         // Only a window that is seen asks how the drives are, and never the servers.
@@ -49,14 +61,43 @@ public partial class MainWindow : Window
     public void Go(Page page)
     {
         Page.Content = page;
-        Back.IsVisible = page != home;
-        Brand.IsVisible = OpenSettings.IsVisible = page == home;
-        TopTitle.Text = page.Title;
+        (TopTitle.Text, TopNote.Text, TopNote.IsVisible) = (page.Title, page.Note, page.Note.Length > 0);
         Scroll.Offset = default;
-        page.Refresh();
+        Refresh();
     }
 
-    public void Refresh() => (Page.Content as Page)?.Refresh();
+    public void Refresh()
+    {
+        var page = Page.Content as Page;
+        var servers = Drives.Settings.Servers;
+        // Built again only when the list changed, so that focus and pointer stay where they are.
+        var now = string.Join('|', servers.Select(s => $"{s.Id},{s.Title}"));
+        if (now != linked)
+        {
+            linked = now;
+            ServerLinks.Children.Clear();
+            foreach (var server in servers)
+            {
+                var link = new Button { Classes = { "nav" }, Tag = server.Id };
+                Link(link, "IconServer", server.Title);
+                link.Click += (_, _) => Go(new ServerPage(this, server));
+                ServerLinks.Children.Add(link);
+            }
+        }
+        foreach (var link in ServerLinks.Children) link.Classes.Set("on", page?.About is { } about && about.Id.Equals(link.Tag));
+        OpenHome.Classes.Set("on", page is HomePage or DrivePage);
+        AddServer.Classes.Set("on", page is ServerPage { About: null });
+        OpenSettings.Classes.Set("on", page is SettingsPage);
+        page?.Refresh();
+    }
+
+    static void Link(Button button, string icon, string text)
+    {
+        var words = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(words, 1);
+        button.Content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 10, Children = { HomePage.Icon(icon), words } };
+        AutomationProperties.SetName(button, text);
+    }
 
     public void Leave() => Quit?.Invoke();
 

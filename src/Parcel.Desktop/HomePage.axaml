@@ -2,27 +2,33 @@
             x:Class="Parcel.Desktop.HomePage">
   <StackPanel Spacing="16">
     <Border x:Name="WinFspCard" Classes="notice" IsVisible="False">
-      <StackPanel Spacing="8">
-        <TextBlock x:Name="WinFspTitle" Text="드라이브를 쓰려면 WinFsp가 필요합니다" TextWrapping="Wrap" />
-        <TextBlock x:Name="WinFspNote" Classes="small wrap" Text="폴더를 드라이브로 보여 주는 무료 드라이버입니다. 한 번만 설치하면 되고, 이때만 관리자 확인이 나옵니다. 공식 배포처(github.com/winfsp/winfsp)에서 받습니다." />
-        <Button x:Name="InstallWinFsp" Classes="primary" Content="다시 설치하기" HorizontalAlignment="Left" />
-      </StackPanel>
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="4" VerticalAlignment="Center">
+          <TextBlock x:Name="WinFspTitle" Text="드라이브를 쓰려면 WinFsp가 필요합니다" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock x:Name="WinFspNote" Classes="small wrap" Text="폴더를 드라이브로 보여 주는 무료 드라이버입니다. 한 번만 설치하면 되고, 이때만 관리자 확인이 나옵니다. 공식 배포처(github.com/winfsp/winfsp)에서 받습니다." />
+        </StackPanel>
+        <Button x:Name="InstallWinFsp" Grid.Column="1" Classes="primary" Content="다시 설치하기" VerticalAlignment="Center" />
+      </Grid>
     </Border>
     <Border x:Name="UpdateCard" Classes="notice info" IsVisible="False">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="4" VerticalAlignment="Center">
-          <TextBlock x:Name="UpdateTitle" TextWrapping="Wrap" />
+          <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="UpdateNote" Classes="small wrap" Text="바꾸는 동안 드라이브가 잠깐 끊깁니다." />
         </StackPanel>
         <Button x:Name="InstallUpdate" Grid.Column="1" Content="업데이트" VerticalAlignment="Center" />
       </Grid>
     </Border>
 
-    <StackPanel x:Name="Empty" Spacing="16" Margin="0,48,0,0">
-      <TextBlock Classes="h2" Text="서버의 폴더를 드라이브로 쓰세요" />
-      <TextBlock Classes="small wrap" Text="SSH로 들어갈 수 있는 서버면 됩니다. 서버에 따로 설치할 것은 없습니다. 주소와 비밀키를 넣으면 X:, Y: 같은 드라이브가 생기고, 쓰지 않을 때는 연결을 닫아 서버의 디스크를 쉬게 합니다." />
-    </StackPanel>
+    <Panel x:Name="Empty">
+      <Rectangle Stroke="{StaticResource Line}" StrokeThickness="1" StrokeDashArray="4,4" RadiusX="12" RadiusY="12" />
+      <StackPanel Spacing="8" Margin="24,56" HorizontalAlignment="Center">
+        <Viewbox Width="28" Height="28" Margin="0,0,0,4"><Path Classes="icon" Stroke="{StaticResource Faint}" Data="{StaticResource IconDrive}" /></Viewbox>
+        <TextBlock Classes="h4" Text="아직 드라이브가 없습니다" HorizontalAlignment="Center" />
+        <TextBlock Classes="small wrap" MaxWidth="360" TextAlignment="Center" Text="서버를 추가하고 폴더를 고르면 X:, Y: 같은 드라이브가 됩니다." />
+        <Button x:Name="AddFirst" Classes="primary" Content="서버 추가" HorizontalAlignment="Center" Margin="0,12,0,0" />
+      </StackPanel>
+    </Panel>
     <StackPanel x:Name="Servers" Spacing="16" />
-    <Button x:Name="AddServer" Content="서버 추가" HorizontalAlignment="Left" />
   </StackPanel>
 </local:Page>

@@ -19,30 +19,19 @@ public partial class ServerPage : Page
     public ServerPage(MainWindow window, Server? old)
     {
         (this.window, this.old) = (window, old);
-        Title = old is null ? "서버 추가" : "서버 고치기";
+        (Title, Note, About) = old is null ? ("서버 추가", "SSH로 들어갈 수 있는 서버면 됩니다. 서버에 설치할 것은 없습니다.", null) : (old.Title, old.Address, old);
         InitializeComponent();
         hostKeys = old?.HostKeys ?? "";
-        (Host.Text, Port.Text, User.Text, ServerName.Text) = (old?.Host, (old?.Port ?? 22).ToString(), old?.User, old?.Name);
-        KeyFile.Text = old?.KeyFile ?? KeyFiles.Find().FirstOrDefault();
+        (Host.Text, Port.Text, User.Text, ServerName.Text) = (old?.Host, old?.Port.ToString(), old?.User, old?.Name);
+        KeyFile.Text = old?.KeyFile;
         Passphrase.Text = Secret.Reveal(old?.Passphrase);
         PassphrasePart.IsVisible = Passphrase.Text is { Length: > 0 };
         Remove.IsVisible = old is not null;
 
-        if (old is null && KeyFiles.Hosts().Take(12).ToList() is { Count: > 0 } hosts)
-        {
-            Known.IsVisible = true;
-            foreach (var host in hosts)
-            {
-                var button = new Button { Content = host.Name };
-                button.Click += (_, _) =>
-                {
-                    (Host.Text, Port.Text, User.Text, ServerName.Text) = (host.Host, host.Port.ToString(), host.User, host.Name);
-                    if (host.KeyFile.Length > 0) KeyFile.Text = host.KeyFile;
-                };
-                KnownHosts.Children.Add(button);
-            }
-        }
+        Import.IsVisible = old is null;
         foreach (var box in new[] { Host, Port, User, KeyFile, Passphrase }) box.TextChanged += (_, _) => Changed();
+        Import.Click += (_, _) => ShowKnown();
+        Cancel.Click += (_, _) => window.GoHome();
         PickKey.Click += PickAsync;
         MakeKey.Click += (_, _) =>
         {
@@ -67,12 +56,40 @@ public partial class ServerPage : Page
 
     public ServerPage() : this(null!, null) { }
 
+    protected override void OnLoaded(RoutedEventArgs e)
+    {
+        base.OnLoaded(e);
+        if (old is null) Host.Focus();
+    }
+
+    internal MenuFlyout? Known { get; private set; }
+
+    /// <summary>The servers in this user's own .ssh/config. Read only when asked for.</summary>
+    void ShowKnown()
+    {
+        var menu = Known = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        foreach (var host in KeyFiles.Hosts())
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = host.Name } };
+            item.Click += (_, _) =>
+            {
+                (Host.Text, Port.Text, User.Text, ServerName.Text) = (host.Host, host.Port.ToString(), host.User, host.Name);
+                if (host.KeyFile.Length > 0) KeyFile.Text = host.KeyFile;
+            };
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "이 PC의 .ssh/config에 적힌 서버가 없습니다", IsEnabled = false });
+        menu.ShowAt(Import);
+    }
+
+    string PortText => Port.Text?.Trim() is { Length: > 0 } text ? text : "22";
+
     /// <summary>What was found out belongs to the fields as they were.</summary>
     void Changed()
     {
         met = null;
         // Another address is another server, which shows its own key. The keys of the old one stay with the old one.
-        hostKeys = old is not null && Host.Text?.Trim() == old.Host && Port.Text?.Trim() == old.Port.ToString() ? old.HostKeys : "";
+        hostKeys = old is not null && Host.Text?.Trim() == old.Host && PortText == old.Port.ToString() ? old.HostKeys : "";
         FirstTime.IsVisible = Problem.IsVisible = SaveAnyway.IsVisible = false;
         CopyPublic.IsVisible = KeyFiles.PublicKey(KeyFile.Text ?? "") is not null;
         Save.Content = "연결하기";
@@ -88,7 +105,7 @@ public partial class ServerPage : Page
         };
         if (server.Host.Length == 0) { Tell(new Trouble(TroubleKind.Other, "서버 주소를 입력하세요.")); return null; }
         if (server.User.Length == 0) { Tell(new Trouble(TroubleKind.Other, "사용자 이름을 입력하세요.")); return null; }
-        if (!int.TryParse(Port.Text, out var port) || port is < 1 or > 65535) { Tell(new Trouble(TroubleKind.Other, "포트는 1부터 65535까지의 숫자입니다.")); return null; }
+        if (!int.TryParse(PortText, out var port) || port is < 1 or > 65535) { Tell(new Trouble(TroubleKind.Other, "포트는 1부터 65535까지의 숫자입니다.")); return null; }
         server.Port = port;
         return server;
     }

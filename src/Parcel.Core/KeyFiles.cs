@@ -9,15 +9,6 @@ public static class KeyFiles
 {
     public static string SshFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh");
 
-    /// <summary>Private keys in the .ssh folder, the usual ones first.</summary>
-    public static List<string> Find(string? folder = null)
-    {
-        folder ??= SshFolder;
-        if (!Directory.Exists(folder)) return [];
-        return [.. Directory.GetFiles(folder).Where(f => Head(f).StartsWith("-----BEGIN ") && Head(f).Contains("PRIVATE KEY"))
-            .OrderByDescending(f => Path.GetFileName(f) == "id_ed25519").ThenByDescending(f => Path.GetFileName(f).StartsWith("id_")).ThenBy(f => f)];
-    }
-
     static string Head(string file)
     {
         try

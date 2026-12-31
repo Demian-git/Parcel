@@ -22,7 +22,7 @@ public partial class SettingsPage : Page
             WithWindows.IsChecked = Startup.IsOn;
             WithWindows.IsCheckedChanged += (_, _) => { if (OperatingSystem.IsWindows()) Startup.Set(WithWindows.IsChecked == true); };
         }
-        Cache.ItemsSource = Sizes.Select(s => $"드라이브마다 {s}GB까지").ToList();
+        Cache.ItemsSource = Sizes.Select(s => $"{s}GB").ToList();
         Cache.SelectedIndex = Math.Max(0, Array.IndexOf(Sizes, settings.CacheGigabytes));
         Cache.SelectionChanged += async (_, _) => { settings.CacheGigabytes = Sizes[Cache.SelectedIndex]; await window.Drives.RestartAsync(); };
         Listing.ItemsSource = Times.Select(t => t.Text).ToList();

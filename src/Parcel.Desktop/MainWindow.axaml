@@ -1,19 +1,32 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Parcel.Desktop.MainWindow" Title="Parcel" Icon="avares://Parcel/Assets/icon.ico"
-        Width="480" Height="720" MinWidth="400" MinHeight="480" WindowStartupLocation="CenterScreen">
-  <Grid RowDefinitions="Auto,*">
-    <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="24,16,16,0" Height="40">
-      <Button x:Name="Back" Classes="icon" Margin="-8,0,4,0" IsVisible="False" ToolTip.Tip="뒤로" AutomationProperties.Name="뒤로">
-        <Viewbox Width="20"><Path Classes="icon" Data="{StaticResource IconBack}" /></Viewbox>
-      </Button>
-      <Image x:Name="Brand" Grid.Column="1" Source="avares://Parcel/Assets/icon.png" Width="24" Height="24" Margin="0,0,8,0" />
-      <TextBlock x:Name="TopTitle" Grid.Column="2" Classes="h4" VerticalAlignment="Center" />
-      <Button x:Name="OpenSettings" Grid.Column="3" Classes="icon" ToolTip.Tip="설정" AutomationProperties.Name="설정">
-        <Viewbox Width="20"><Path Classes="icon" Data="{StaticResource IconSettings}" /></Viewbox>
-      </Button>
+        Width="920" Height="640" MinWidth="680" MinHeight="440" WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="208,*">
+    <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource LineQuiet}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="10,18,10,12">
+        <StackPanel Orientation="Horizontal" Spacing="10" Margin="8,0,8,18">
+          <Image Source="avares://Parcel/Assets/icon.png" Width="24" Height="24" />
+          <TextBlock Classes="h4" Text="Parcel" VerticalAlignment="Center" />
+        </StackPanel>
+        <Button x:Name="OpenHome" Grid.Row="1" Classes="nav" />
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" Margin="0,18,0,8">
+          <StackPanel Spacing="2">
+            <TextBlock Text="서버" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Faint}" Margin="10,0,0,6" />
+            <StackPanel x:Name="ServerLinks" Spacing="2" />
+            <Button x:Name="AddServer" Classes="nav" />
+          </StackPanel>
+        </ScrollViewer>
+        <Button x:Name="OpenSettings" Grid.Row="3" Classes="nav" />
+      </Grid>
+    </Border>
+    <Grid Grid.Column="1" RowDefinitions="Auto,*">
+      <StackPanel Margin="28,20,28,0" Spacing="4">
+        <TextBlock x:Name="TopTitle" Classes="h2" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+        <TextBlock x:Name="TopNote" Classes="small" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <ContentControl x:Name="Page" Margin="28,20,28,28" HorizontalContentAlignment="Stretch" />
+      </ScrollViewer>
     </Grid>
-    <ScrollViewer x:Name="Scroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-      <ContentControl x:Name="Page" Margin="24" HorizontalContentAlignment="Stretch" />
-    </ScrollViewer>
   </Grid>
 </Window>

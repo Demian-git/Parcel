@@ -91,7 +91,8 @@ public sealed class Rclone(string exe)
         var password = environment["RCLONE_CONFIG_PASS"];
         var encrypted = await RunAsync(["--config", path, "config", "encryption", "set"], input: $"{password}\n{password}\n", ct: ct);
         if (encrypted.Code != 0) throw new InvalidOperationException("설정 파일을 암호화하지 못했습니다: " + encrypted.Errors.Trim());
-        var set = await RunAsync(["--config", path, "config", "update", remote, "key_file_pass", hidden.Output.Trim(), "--no-obscure", "--non-interactive", "--no-output"], environment, ct: ct);
+        // After "--", because one hidden passphrase in 64 starts with "-" and would be taken for an option.
+        var set = await RunAsync(["--config", path, "config", "update", "--no-obscure", "--non-interactive", "--no-output", "--", remote, "key_file_pass", hidden.Output.Trim()], environment, ct: ct);
         if (set.Code != 0) throw new InvalidOperationException("키 암호를 설정에 넣지 못했습니다: " + set.Errors.Trim());
         return environment;
     }

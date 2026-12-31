@@ -39,7 +39,7 @@ public sealed class PartsTests : IDisposable
     {
         var (first, second) = (KeyFiles.Create(folder), KeyFiles.Create(folder));
         Assert.NotEqual(first, second);
-        Assert.Equal(2, KeyFiles.Find(folder).Count);
+        Assert.Equal(2, Directory.GetFiles(folder, "*.pub").Length);
         using var process = Process.Start(new ProcessStartInfo("ssh-keygen", ["-y", "-f", first]) { RedirectStandardOutput = true })!;
         var shown = process.StandardOutput.ReadToEnd().Trim();
         Assert.StartsWith(string.Join(' ', shown.Split(' ')[..2]), KeyFiles.PublicKey(first));

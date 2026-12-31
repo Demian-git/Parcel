@@ -20,7 +20,7 @@ public partial class DrivePage : Page
     public DrivePage(MainWindow window, Server server, Drive? old)
     {
         (this.window, this.server, this.old) = (window, server, old);
-        Title = old is null ? $"{server.Title}의 드라이브" : $"{old.Letter}: 고치기";
+        (Title, Note) = (old is null ? "드라이브 추가" : $"{old.Letter}: {DriveMount.TitleOf(server, old)}", server.Title);
         InitializeComponent();
         var letters = window.Drives.FreeLetters(old).ToList();
         if (old is not null && !letters.Contains(old.Letter)) letters.Insert(0, old.Letter);
@@ -35,6 +35,7 @@ public partial class DrivePage : Page
         HomeFolder.Click += async (_, _) => await GoAsync("");
         Root.Click += async (_, _) => await GoAsync("/");
         Up.Click += async (_, _) => await GoAsync(Above(Path));
+        Cancel.Click += (_, _) => window.GoHome();
         Save.Click += SaveAsync;
         Remove.Click += RemoveAsync;
         DetachedFromVisualTree += (_, _) => reading.Cancel();
@@ -79,7 +80,7 @@ public partial class DrivePage : Page
         {
             var row = new Button
             {
-                Classes = { "row" }, MinHeight = 40,
+                Classes = { "row" }, CornerRadius = new CornerRadius(6),
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal, Spacing = 12,

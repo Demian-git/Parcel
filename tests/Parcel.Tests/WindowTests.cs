@@ -45,7 +45,15 @@ public sealed class WindowTests : IAsyncDisposable
         Shot("1-empty");
 
         Click(Get<Button>("AddServer"));
-        Get<TextBox>("Host").Text = "";
+        // Nothing of this PC is filled in by itself.
+        foreach (var name in new[] { "Host", "Port", "User", "ServerName", "KeyFile", "Passphrase" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
+        Shot("1-new");
+        Click(Get<Button>("Import"));
+        var known = window.GetVisualDescendants().OfType<ServerPage>().Single().Known!;
+        Assert.True(known.IsOpen);
+        Assert.NotEmpty(known.Items);
+        Shot("1-import");
+        known.Hide();
         Get<TextBox>("KeyFile").Text = sftp.Key;
         Click(Get<Button>("Save"));
         Assert.Equal("서버 주소를 입력하세요.", Get<TextBlock>("ProblemText").Text);
@@ -86,6 +94,9 @@ public sealed class WindowTests : IAsyncDisposable
 
         Click(window.FindControl<Button>("OpenSettings")!);
         Shot("6-settings");
+        Get<ComboBox>("Listing").IsDropDownOpen = true;
+        Shot("6-choices");
+        Get<ComboBox>("Listing").IsDropDownOpen = false;
         window.GoHome();
         Click(window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"{mount.Drive.Letter}: 드라이브 고치기"));
         Shot("7-edit");
@@ -96,7 +107,7 @@ public sealed class WindowTests : IAsyncDisposable
     }
 
     [AvaloniaFact]
-    public void Every_state_of_a_drive_is_told()
+    public async Task Every_state_of_a_drive_is_told()
     {
         // Drives of servers that are not there, for a picture of a full list.
         drives.Settings.Servers.Add(new Server { Name = "집 NAS", Host = "nas.example.com", User = "kim", Drives = { new Drive { Letter = "X", Folder = "/data/사진", On = false }, new Drive { Letter = "Y", Folder = "/data/영화", On = false } } });
@@ -107,6 +118,20 @@ public sealed class WindowTests : IAsyncDisposable
         second.Show();
         Assert.Equal(3, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
         Shot("8-servers", second);
+        // Its key file is not there.
+        var broken = full.Settings.Servers[1];
+        await full.SwitchAsync(broken.Drives[0], true);
+        for (var i = 0; i < 100 && full[broken.Drives[0]].Status.State != DriveState.Failed; i++) await Task.Delay(50);
+        second.Refresh();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var said = second.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+        Assert.Contains("연결 안 됨", said);
+        Assert.Contains("비밀키 파일이 그 자리에 없습니다.", said);
+        await Task.Delay(400); // The switch slides.
+        Shot("9-failed", second);
+        second.Go(new ServerPage(second, broken));
+        Shot("9-server", second);
+        await full.DisposeAsync();
         second.Close();
     }
 

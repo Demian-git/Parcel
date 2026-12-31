@@ -20,9 +20,9 @@ public partial class HomePage : Page
     public HomePage(MainWindow window)
     {
         this.window = window;
-        Title = "Parcel";
+        Title = "드라이브";
         InitializeComponent();
-        AddServer.Click += (_, _) => window.Go(new ServerPage(window, null));
+        AddFirst.Click += (_, _) => window.Go(new ServerPage(window, null));
         InstallWinFsp.Click += async (_, _) => await PrepareAsync();
         InstallUpdate.Click += async (_, _) =>
         {
@@ -59,7 +59,7 @@ public partial class HomePage : Page
         UpdateCard.IsVisible = window.Update is not null;
         if (!busy) UpdateTitle.Text = $"새 버전 {window.Update?.Version}";
         Empty.IsVisible = servers.Count == 0;
-        AddServer.Classes.Set("primary", servers.Count == 0 && !WinFspCard.IsVisible);
+        AddFirst.Classes.Set("primary", !WinFspCard.IsVisible);
 
         // Built again only when the list itself changed, so that focus and pointer stay where they are.
         var now = string.Join('|', servers.Select(s => $"{s.Id},{s.Title},{s.Address}:{string.Join(',', s.Drives.Select(d => d.Id + d.Letter + d.Name + d.Folder))}"));
@@ -76,20 +76,28 @@ public partial class HomePage : Page
     Border Card(Server server)
     {
         var list = new StackPanel();
-        var head = new Grid { ColumnDefinitions = new("*,Auto"), Margin = new Thickness(16, 12, 12, 12) };
+        var head = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4, Margin = new Thickness(20, 12, 14, 12) };
         head.Children.Add(new StackPanel
         {
-            Spacing = 4,
+            Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = server.Title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = server.Address, Classes = { "small", "mono" }, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = server.Title, Classes = { "h4" }, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = server.Address, Classes = { "small", "mono" }, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis },
             },
         });
+        var add = new Button
+        {
+            Classes = { "link" }, VerticalAlignment = VerticalAlignment.Center,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("IconPlus", 14), new TextBlock { Text = "드라이브 추가", VerticalAlignment = VerticalAlignment.Center } } },
+        };
+        AutomationProperties.SetName(add, $"{server.Title}에 드라이브 추가");
+        add.Click += (_, _) => window.Go(new DrivePage(window, server, null));
         var edit = IconButton("IconEdit", $"{server.Title} 서버 고치기", "서버 고치기");
         edit.Click += (_, _) => window.Go(new ServerPage(window, server));
-        Grid.SetColumn(edit, 1);
-        head.Children.Add(edit);
+        Grid.SetColumn(add, 1);
+        Grid.SetColumn(edit, 2);
+        head.Children.AddRange([add, edit]);
         list.Children.Add(head);
         foreach (var drive in server.Drives)
         {
@@ -98,23 +106,10 @@ public partial class HomePage : Page
             list.Children.Add(new Border { Classes = { "line" } });
             list.Children.Add(row.View);
         }
-        list.Children.Add(new Border { Classes = { "line" } });
-        var add = new Button
-        {
-            Classes = { "row" }, MinHeight = 48,
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = 12,
-                Children = { new Panel { Width = 40, Children = { Icon("IconPlus") } }, new TextBlock { Text = "드라이브 추가", Classes = { "small" }, VerticalAlignment = VerticalAlignment.Center } },
-            },
-        };
-        AutomationProperties.SetName(add, $"{server.Title}에 드라이브 추가");
-        add.Click += (_, _) => window.Go(new DrivePage(window, server, null));
-        list.Children.Add(add);
         return new Border { Classes = { "card" }, Child = list };
     }
 
-    internal static Viewbox Icon(string name) => new() { Width = 18, Height = 18, Child = new IconPath { Classes = { "icon" }, Data = (Geometry)Application.Current!.FindResource(name)! } };
+    internal static Viewbox Icon(string name, double size = 18) => new() { Width = size, Height = size, Child = new IconPath { Classes = { "icon" }, Data = (Geometry)Application.Current!.FindResource(name)! } };
 
     internal static Button IconButton(string icon, string name, string tip)
     {
@@ -124,14 +119,17 @@ public partial class HomePage : Page
         return button;
     }
 
-    /// <summary>One drive: letter, name and folder, what it is doing, and its switch.</summary>
+    /// <summary>One drive: letter, name and folder (or what is wrong), what it is doing, and its switch.</summary>
     sealed class Row
     {
         readonly MainWindow window;
         readonly Drive drive;
-        readonly TextBlock state = new() { Classes = { "small", "wrap" } };
+        readonly string folder;
+        readonly TextBlock detail = new() { Classes = { "small", "wrap" } };
+        readonly TextBlock word = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        readonly Border badge;
         readonly TextBlock letter;
-        readonly ToggleSwitch on = new() { VerticalAlignment = VerticalAlignment.Center };
+        readonly ToggleSwitch on = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         readonly Button open, fresh;
         bool showing;
 
@@ -142,18 +140,20 @@ public partial class HomePage : Page
             (this.window, this.drive) = (window, drive);
             var title = DriveMount.TitleOf(server, drive);
             letter = new TextBlock { Text = drive.Letter + ":", FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var folder = drive.Folder.Length > 0 ? drive.Folder : "홈 폴더";
+            folder = drive.Folder.Length > 0 ? drive.Folder : "홈 폴더";
             var text = new StackPanel
             {
                 Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
-                Children = { new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis }, state },
+                Children = { new TextBlock { Text = title, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis }, detail },
             };
-            ToolTip.SetTip(text, folder);
-            var inside = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 12 };
+            var dot = new TextBlock { Text = "●", FontSize = 8, VerticalAlignment = VerticalAlignment.Center };
+            badge = new Border { Classes = { "badge" }, VerticalAlignment = VerticalAlignment.Center, Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dot, word } } };
+            var inside = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 14 };
             inside.Children.Add(new Border { Classes = { "letter" }, Child = letter, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(text, 1);
-            inside.Children.Add(text);
-            open = new Button { Classes = { "row" }, MinHeight = 64, Content = inside };
+            Grid.SetColumn(badge, 2);
+            inside.Children.AddRange([text, badge]);
+            open = new Button { Classes = { "row" }, MinHeight = 64, Padding = new Thickness(20, 10, 12, 10), Content = inside };
             AutomationProperties.SetName(open, $"{drive.Letter}: {title} 열기");
             open.Click += (_, _) =>
             {
@@ -167,7 +167,7 @@ public partial class HomePage : Page
             AutomationProperties.SetName(on, $"{drive.Letter}: 켜기");
             on.IsCheckedChanged += async (_, _) => { if (!showing) await window.Drives.SwitchAsync(drive, on.IsChecked == true); };
 
-            View = new Grid { ColumnDefinitions = new("*,Auto,Auto,Auto"), Margin = new Thickness(0, 0, 12, 0) };
+            View = new Grid { ColumnDefinitions = new("*,34,34,Auto"), ColumnSpacing = 2, Margin = new Thickness(0, 0, 20, 0) };
             Control[] parts = [open, fresh, edit, on];
             for (var i = 0; i < parts.Length; i++) { Grid.SetColumn(parts[i], i); View.Children.Add(parts[i]); }
         }
@@ -175,20 +175,24 @@ public partial class HomePage : Page
         public void Show()
         {
             var now = window.Drives[drive].Status;
-            var (text, look) = now switch
+            var (say, look, more) = now switch
             {
-                { State: DriveState.Failed, Trouble: { } t } => (t.Text, "bad"),
-                { State: DriveState.Waiting, Trouble: { } t } => (t.Text + " 다시 시도하는 중입니다.", "warn"),
-                { State: DriveState.Off, Uploads: > 0 and var n } => ($"꺼짐 · 올리지 못한 파일 {n}개는 켜면 올립니다", "warn"),
-                { State: DriveState.Off } => ("꺼짐", ""),
-                { State: DriveState.Starting } => ("연결하는 중", ""),
-                { Trouble: { } t } => (t.Text, "warn"),
-                { Uploads: > 0 and var n } => ($"파일 {n}개 올리는 중", "look"),
-                { State: DriveState.Active } => ("사용 중", "good"),
-                _ => ("쉬는 중", ""),
+                { State: DriveState.Failed, Trouble: { } t } => ("연결 안 됨", "bad", t.Text),
+                { State: DriveState.Waiting, Trouble: { } t } => ("다시 시도 중", "warn", t.Text),
+                { State: DriveState.Off, Uploads: > 0 and var n } => ("꺼짐", "warn", $"올리지 못한 파일 {n}개는 켜면 올립니다."),
+                { State: DriveState.Off } => ("꺼짐", "", null),
+                { State: DriveState.Starting } => ("연결하는 중", "", null),
+                { Trouble: { } t } => ("확인 필요", "warn", t.Text),
+                { Uploads: > 0 and var n } => ($"파일 {n}개 올리는 중", "look", null),
+                { State: DriveState.Active } => ("사용 중", "good", null),
+                _ => ("쉬는 중", "", null),
             };
-            state.Text = text;
-            foreach (var name in new[] { "bad", "warn", "look", "good" }) state.Classes.Set(name, name == look);
+            (word.Text, detail.Text) = (say, more ?? folder);
+            foreach (var name in new[] { "bad", "warn", "look", "good" })
+            {
+                badge.Classes.Set(name, name == look);
+                detail.Classes.Set(name, name == look && more is not null);
+            }
             var usable = now.State is DriveState.Active or DriveState.Resting;
             letter.Foreground = (IBrush)Application.Current!.FindResource(usable ? "Primary" : "Muted")!;
             open.IsEnabled = usable || now.State is DriveState.Failed or DriveState.Waiting;
