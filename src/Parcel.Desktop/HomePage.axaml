@@ -3,9 +3,9 @@
   <StackPanel Spacing="16">
     <Border x:Name="WinFspCard" Classes="notice" IsVisible="False">
       <StackPanel Spacing="8">
-        <TextBlock Text="드라이브를 쓰려면 WinFsp가 필요합니다" TextWrapping="Wrap" />
+        <TextBlock x:Name="WinFspTitle" Text="드라이브를 쓰려면 WinFsp가 필요합니다" TextWrapping="Wrap" />
         <TextBlock x:Name="WinFspNote" Classes="small wrap" Text="폴더를 드라이브로 보여 주는 무료 드라이버입니다. 한 번만 설치하면 되고, 이때만 관리자 확인이 나옵니다. 공식 배포처(github.com/winfsp/winfsp)에서 받습니다." />
-        <Button x:Name="InstallWinFsp" Classes="primary" Content="WinFsp 설치" HorizontalAlignment="Left" />
+        <Button x:Name="InstallWinFsp" Classes="primary" Content="다시 설치하기" HorizontalAlignment="Left" />
       </StackPanel>
     </Border>
     <Border x:Name="UpdateCard" Classes="notice info" IsVisible="False">

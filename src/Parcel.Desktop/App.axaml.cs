@@ -48,7 +48,12 @@ public partial class App : Application
             desktop.Exit += (_, _) => Task.Run(drives.StopAllAsync).Wait(TimeSpan.FromSeconds(quitting ? 12 : 4));
             AddTray(desktop);
             window.WatchForUpdates();
-            if (desktop.Args?.Contains(TrayArgument) != true) window.Show();
+            // Started with Windows, nobody is there to answer the administrator's question: then the window's button waits.
+            if (desktop.Args?.Contains(TrayArgument) != true)
+            {
+                window.Show();
+                _ = window.PrepareAsync();
+            }
             if (ShowSignal is { } signal)
                 new Thread(() => { while (signal.WaitOne()) Dispatcher.UIThread.Post(Bring); }) { IsBackground = true }.Start();
         }

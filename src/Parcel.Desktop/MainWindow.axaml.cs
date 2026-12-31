@@ -43,6 +43,9 @@ public partial class MainWindow : Window
 
     public void GoHome() => Go(home);
 
+    /// <summary>What a first start needs before there can be drives.</summary>
+    public Task PrepareAsync() => home.PrepareAsync();
+
     public void Go(Page page)
     {
         Page.Content = page;

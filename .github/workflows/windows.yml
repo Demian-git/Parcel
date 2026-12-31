@@ -22,7 +22,7 @@ jobs:
       - if: matrix.part == 'update'
         run: ./tests/update.ps1
         shell: pwsh
-      - if: matrix.part != 'update'
+      - if: matrix.part == 'tests'
         name: Install WinFsp the way the app does
         run: dotnet test tests/Parcel.Tests --filter "FullyQualifiedName~WinFspTests"
         env: { PARCEL_INSTALL_WINFSP: "1" }

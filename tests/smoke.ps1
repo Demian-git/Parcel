@@ -1,4 +1,4 @@
-# Starts the finished Parcel.exe as a user would, with one server and two drives, and uses them from outside.
+# Starts the finished Parcel.exe as a user would on a PC without WinFsp, with one server and two drives, and uses them from outside.
 param([string]$Exe = "dist/Parcel.exe", [string]$Shot = "shots/desktop.png")
 $ErrorActionPreference = "Stop"
 $root = Join-Path $env:RUNNER_TEMP "smoke"; New-Item -ItemType Directory -Force "$root/files/안쪽", "$root/home" | Out-Null
@@ -25,9 +25,11 @@ function Shoot($file) {
   [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null; $p.Save((Join-Path $PWD $file))
 }
+if (Test-Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp") { throw "WinFsp is already here" }
 try {
   Start-Process $Exe
-  Wait-For "X: and Y: are there" { (Test-Path X:\) -and (Test-Path Y:\) }
+  # Nothing is pressed: the app gets what it needs by itself.
+  Wait-For "X: and Y: are there" { (Test-Path X:\) -and (Test-Path Y:\) } 120
   if ((Get-Content X:\hello.txt) -ne "hello") { throw "X: shows something else" }
   net use | Out-Host
   Get-PSDrive X, Y | Format-Table Name, Used, Free, DisplayRoot | Out-Host

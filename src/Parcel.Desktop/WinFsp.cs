@@ -33,7 +33,7 @@ static class WinFsp
             var installer = await http.GetByteArrayAsync(Source);
             if (!Convert.ToHexString(SHA256.HashData(installer)).Equals(Sha256, StringComparison.OrdinalIgnoreCase)) return "받은 WinFsp가 알려진 것과 달라서 설치하지 않았습니다.";
             await File.WriteAllBytesAsync(file, installer);
-            using var running = Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{file}\" /passive /norestart") { UseShellExecute = true, Verb = "runas" })!;
+            using var running = Process.Start(new ProcessStartInfo("msiexec.exe", $"/i \"{file}\" /qn /norestart") { UseShellExecute = true, Verb = "runas" })!;
             await running.WaitForExitAsync();
             return Installed ? null : $"WinFsp를 설치하지 못했습니다 (오류 {running.ExitCode}).";
         }

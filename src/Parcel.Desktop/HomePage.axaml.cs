@@ -23,14 +23,7 @@ public partial class HomePage : Page
         Title = "Parcel";
         InitializeComponent();
         AddServer.Click += (_, _) => window.Go(new ServerPage(window, null));
-        InstallWinFsp.Click += async (_, _) =>
-        {
-            InstallWinFsp.IsEnabled = false;
-            if (await WinFsp.InstallAsync(window.Places.Tools) is { } trouble) WinFspNote.Text = trouble;
-            InstallWinFsp.IsEnabled = true;
-            window.Drives.TryNow();
-            Refresh();
-        };
+        InstallWinFsp.Click += async (_, _) => await PrepareAsync();
         InstallUpdate.Click += async (_, _) =>
         {
             busy = true;
@@ -43,6 +36,21 @@ public partial class HomePage : Page
     }
 
     public HomePage() : this(null!) { }
+
+    /// <summary>Installs WinFsp when it is missing. Done at the first start without being asked; the button is for another try.</summary>
+    public async Task PrepareAsync()
+    {
+        if (WinFsp.Installed || !InstallWinFsp.IsVisible) return;
+        InstallWinFsp.IsVisible = false;
+        WinFspTitle.Text = "드라이브를 준비하고 있습니다";
+        WinFspNote.Text = "폴더를 드라이브로 보여 주는 WinFsp를 공식 배포처(github.com/winfsp/winfsp)에서 받아 설치합니다. Windows가 물으면 “예”를 누르세요. 처음 한 번만 나옵니다.";
+        var trouble = await WinFsp.InstallAsync(window.Places.Tools);
+        WinFspTitle.Text = "드라이브를 쓰려면 WinFsp가 필요합니다";
+        WinFspNote.Text = trouble;
+        InstallWinFsp.IsVisible = true;
+        window.Drives.TryNow();
+        Refresh();
+    }
 
     public override void Refresh()
     {
