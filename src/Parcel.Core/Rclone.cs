@@ -36,7 +36,8 @@ public sealed class Rclone(string exe)
         var start = new ProcessStartInfo(exe, arguments)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            // Not the code page of Windows, which would spoil a passphrase or a folder name in Korean.
+            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
         // Options the user has set for an rclone of their own must not reach this one.
         foreach (var name in start.Environment.Keys.Where(k => k.StartsWith("RCLONE_", StringComparison.OrdinalIgnoreCase)).ToList()) start.Environment.Remove(name);
@@ -96,7 +97,7 @@ public sealed class Rclone(string exe)
     }
 
     /// <summary>The connection closes itself after this long without use, and opens again when it is needed.</summary>
-    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     static string Clean(string value) => new([.. value.Trim().Where(c => !char.IsControl(c))]);
 }

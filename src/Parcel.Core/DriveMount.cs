@@ -99,6 +99,8 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         last = null;
         Set(new DriveStatus(DriveState.Starting, Pending(places, drive)));
         if (KeyFiles.Problem(server.KeyFile) is { } problem) return problem;
+        // The drive of a Parcel that ended just now takes a moment to go.
+        for (var i = 0; i < 50 && Exists(); i++) await Task.Delay(100, ct);
         if (Exists()) return new Trouble(TroubleKind.Letter, $"{drive.Letter}: 는 다른 곳에서 쓰고 있습니다. 다른 문자를 고르세요.");
         if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(Target);
 
@@ -161,8 +163,8 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             // Compare size and time only: the other way is a checksum of the whole file.
             "--vfs-fast-fingerprint",
             "--dir-cache-time", settings.ListSeconds + "s", "--poll-interval", "0",
-            // A connection that died while the PC slept is given up after this.
-            "--timeout", "60s", "--contimeout", "15s",
+            // A connection that died while the PC slept is given up after this. Longer than a stopped disk takes to start.
+            "--timeout", "30s", "--contimeout", "15s",
             "--rc", "--rc-addr", $"127.0.0.1:{port}",
         ];
         if (OperatingSystem.IsWindows())

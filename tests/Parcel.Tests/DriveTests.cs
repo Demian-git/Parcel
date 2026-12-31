@@ -31,10 +31,10 @@ public abstract class DriveTests : IAsyncDisposable
         return server;
     }
 
-    static readonly Queue<string> Letters = new(["X", "Y", "Z", "W", "V", "U", "T", "S", "R", "Q", "P", "O", "N", "M"]);
+    static readonly Queue<string> Letters = new(["W", "V", "U", "T", "S", "R", "Q", "P", "O", "N", "M", "L"]);
     protected static string Letter()
     {
-        // On Windows letters are shared by all tests, so each takes the next free one.
+        // On Windows letters are shared by all tests, so each takes another. X is for the window's test.
         lock (Letters) { var letter = Letters.Dequeue(); Letters.Enqueue(letter); return letter; }
     }
 

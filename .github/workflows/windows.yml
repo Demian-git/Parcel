@@ -5,22 +5,29 @@ on:
   workflow_dispatch:
 jobs:
   drives:
+    strategy:
+      fail-fast: false
+      matrix: { part: [tests, app] }
+    name: ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with: { dotnet-version: 10.0.x }
       - run: ./fetch.sh
         shell: bash
       - name: Install WinFsp the way the app does
         run: dotnet test tests/Parcel.Tests --filter "FullyQualifiedName~WinFspTests"
         env: { PARCEL_INSTALL_WINFSP: "1" }
-      - run: dotnet test tests/Parcel.Tests --logger "console;verbosity=normal"
+      - if: matrix.part == 'tests'
+        run: dotnet test tests/Parcel.Tests --logger "console;verbosity=normal"
         env: { PARCEL_SHOTS: "${{ github.workspace }}/shots" }
-      - run: dotnet publish src/Parcel.Desktop -c Release -r win-x64 -o dist
-      - run: ./tests/smoke.ps1
+      - if: matrix.part == 'app'
+        run: dotnet publish src/Parcel.Desktop -c Release -r win-x64 -o dist
+      - if: matrix.part == 'app'
+        run: ./tests/smoke.ps1
         shell: pwsh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
-        with: { name: shots, path: shots }
+        with: { name: "shots-${{ matrix.part }}", path: shots }
