@@ -9,6 +9,8 @@ rm -rf dist && mkdir dist
 dotnet publish src/Parcel.Desktop -c Release -r win-x64 -o "$PWD/dist/.win"
 mv dist/.win/Parcel.exe dist/ && rm -r dist/.win
 cp THIRD-PARTY-NOTICES.txt dist/
+# Installed apps fetch only the pieces they do not have.
+dotnet run pieces.cs dist/Parcel.exe
 
 # The key never goes to GitHub: its public half is in Updater.cs, and installed apps take nothing else.
 key=~/.config/parcel/update-key.pem

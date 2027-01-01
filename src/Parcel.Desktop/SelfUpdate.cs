@@ -15,7 +15,7 @@ static class SelfUpdate
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("실행 파일을 찾지 못했습니다.");
         if (!OperatingSystem.IsWindows() || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new PlatformNotSupportedException("Windows에서만 됩니다.");
         var fresh = exe + ".new";
-        await updater.DownloadAsync(update, fresh, percent);
+        await updater.DownloadAsync(update, fresh, exe, percent);
         File.Delete(Old(exe));
         File.Move(exe, Old(exe));
         try { File.Move(fresh, exe); }

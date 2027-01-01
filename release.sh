@@ -12,5 +12,5 @@ repo=$(sed -n 's|.*Repository = "\(.*\)";.*|\1|p' src/Parcel.Core/Updater.cs)
 dotnet test tests/Parcel.Tests
 ./build.sh
 git push origin HEAD
-gh release create "v$version" dist/Parcel.exe dist/update.txt dist/update.txt.sig dist/THIRD-PARTY-NOTICES.txt \
+gh release create "v$version" dist/Parcel.exe dist/Parcel.exe.pieces dist/update.txt dist/update.txt.sig dist/THIRD-PARTY-NOTICES.txt \
   --repo "$repo" --target "$(git rev-parse HEAD)" --title "Parcel $version" --notes "${1:-}"
