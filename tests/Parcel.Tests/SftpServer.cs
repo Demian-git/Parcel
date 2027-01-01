@@ -15,6 +15,8 @@ public sealed class SftpServer : IDisposable
     public static readonly Rclone Rclone = Tool();
 
     readonly string allowed;
+    /// <summary>The list of keys that may come in.</summary>
+    public string Allowed => allowed;
     Process process;
     readonly bool open;
     public string Home { get; } = Directory.CreateTempSubdirectory("parcel-test-").FullName;
@@ -64,6 +66,7 @@ public sealed class SftpServer : IDisposable
                 PidFile none
                 PasswordAuthentication no
                 Subsystem sftp internal-sftp
+                SetEnv PARCEL_ROOM_KEYS={allowed}
                 """);
             process = Process.Start(new ProcessStartInfo("/usr/sbin/sshd", ["-D", "-e", "-f", config]) { RedirectStandardError = true })!;
         }

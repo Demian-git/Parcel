@@ -1,46 +1,45 @@
 using System.Security.Cryptography;
 using System.Text;
+using Org.BouncyCastle.Crypto.EC;
+using Org.BouncyCastle.Math;
 
 namespace Parcel.Core.Rooms;
 
 /// <summary>
-/// What lets somebody into a room: the server's address and a code of 12 letters. The server never learns the code, only an
-/// id made from it, so it can neither read what goes through it nor let itself into the room.
+/// What lets somebody into a room: where the server's SSH is and a code of 12 letters. The server never learns the code, only
+/// an id and a public key made from it, so it can neither read what goes through it nor let itself into the room.
 /// </summary>
 public sealed class Invite
 {
     // Without I, L, O and U, which are read wrong.
     const string Letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+    public string User { get; }
     public string Host { get; }
     public int Port { get; }
     public string Code { get; }
-    /// <summary>The address as it was typed, without the usual port.</summary>
-    public string Address => (Host.Contains(':') ? $"[{Host}]" : Host) + (Port == Note.DefaultPort ? "" : $":{Port}");
+    /// <summary>Without the usual port.</summary>
+    public string Address => $"{User}@{(Host.Contains(':') ? $"[{Host}]" : Host)}{(Port == 22 ? "" : $":{Port}")}";
 
-    Invite(string host, int port, string code) => (Host, Port, Code) = (host, port, code);
+    Invite(string user, string host, int port, string code) => (User, Host, Port, Code) = (user, host, port, code);
 
     public override string ToString() => $"{Address}/{Code[..4]}-{Code[4..8]}-{Code[8..]}";
 
-    public static Invite? New(string address) =>
-        At(address) is { } at ? new Invite(at.Host, at.Port, RandomNumberGenerator.GetString(Letters, 12)) : null;
+    public static Invite New(string user, string host, int port) => new(user, host, port, RandomNumberGenerator.GetString(Letters, 12));
 
     public static Invite? Parse(string text)
     {
         text = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
-        var cut = text.LastIndexOf('/');
-        if (cut < 1 || At(text[..cut]) is not { } at) return null;
+        var (cut, name) = (text.LastIndexOf('/'), text.LastIndexOf('@'));
+        if (name < 1 || cut < name || At(text[(name + 1)..cut]) is not { } at) return null;
         var code = text[(cut + 1)..].Replace("-", "").ToUpperInvariant().Replace('O', '0').Replace('I', '1').Replace('L', '1');
-        return code.Length == 12 && code.All(Letters.Contains) ? new Invite(at.Host, at.Port, code) : null;
+        return code.Length == 12 && code.All(Letters.Contains) ? new Invite(text[..name], at.Host, at.Port, code) : null;
     }
 
     /// <summary>"host", "host:port", "1.2.3.4" or "[v6]:port".</summary>
-    public static (string Host, int Port)? At(string address)
+    static (string Host, int Port)? At(string address)
     {
-        address = address.Trim();
-        if (address.Contains("://")) address = address[(address.IndexOf("://") + 3)..];
-        address = address.TrimEnd('/');
-        var (host, port) = (address, Note.DefaultPort);
+        var (host, port) = (address, 22);
         if (address.StartsWith('['))
         {
             var end = address.IndexOf(']');
@@ -57,11 +56,30 @@ public sealed class Invite
         return Uri.CheckHostName(host) != UriHostNameType.Unknown && port is > 0 and < 65536 ? (host, port) : null;
     }
 
+    Parts? parts;
+
     /// <summary>Slow on purpose: nobody, the server included, shall find a code by trying.</summary>
-    public (string Room, byte[] Key) Secrets()
+    public Parts Secrets()
     {
-        var all = Rfc2898DeriveBytes.Pbkdf2(Encoding.ASCII.GetBytes(Code), "parcel room 1"u8, 300_000, HashAlgorithmName.SHA256, 48);
-        return (Convert.ToHexStringLower(all.AsSpan(0, 16)), all[16..]);
+        if (parts is not null) return parts;
+        var all = Rfc2898DeriveBytes.Pbkdf2(Encoding.ASCII.GetBytes(Code), "parcel room 1"u8, 300_000, HashAlgorithmName.SHA256, 80);
+        return parts = new Parts(Convert.ToHexStringLower(all.AsSpan(0, 16)), all[16..48], all[48..]);
+    }
+
+    /// <summary>What a code stands for: the room's name on the server, the key of what is sealed, and the key that opens the server's door.</summary>
+    public sealed class Parts(string room, byte[] key, byte[] login)
+    {
+        public string Room => room;
+        public byte[] Key => key;
+
+        /// <summary>A P-256 key. Its public half is worked out here: not every system does that by itself.</summary>
+        public ECDsa Login()
+        {
+            var point = CustomNamedCurves.GetByName("P-256").G.Multiply(new BigInteger(1, login)).Normalize();
+            return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = login, Q = new ECPoint { X = point.AffineXCoord.GetEncoded(), Y = point.AffineYCoord.GetEncoded() } });
+        }
+
+        public string LoginLine() { using var key = Login(); return KeyFiles.Line(key); }
     }
 }
 

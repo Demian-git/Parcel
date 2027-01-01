@@ -57,7 +57,8 @@ public static class KeyFiles
         return path;
     }
 
-    static string Line(ECDsa key)
+    /// <summary>The public half as authorized_keys has it.</summary>
+    internal static string Line(ECDsa key)
     {
         var point = key.ExportParameters(false).Q;
         using var blob = new MemoryStream();

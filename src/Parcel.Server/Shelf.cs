@@ -23,8 +23,6 @@ partial class SlipJson : JsonSerializerContext;
 /// <summary>Encrypted files in a folder for each room, with a slip beside each. They survive a restart and go when their time is over.</summary>
 sealed class Shelf
 {
-    /// <summary>The disk is never filled up to its end.</summary>
-    const long Spare = 2_000_000_000;
     const int MostInOne = 200;
     static readonly TimeSpan Abandoned = TimeSpan.FromHours(1);
 
@@ -33,13 +31,11 @@ sealed class Shelf
     readonly Lock gate = new();
     readonly Dictionary<string, Entry> entries = [];
     readonly string folder;
-    readonly long space;
-    public TimeSpan Longest { get; }
+    readonly long? limit;
 
-    public Shelf(string folder, long space, TimeSpan longest)
+    public Shelf(string folder, long? limit)
     {
-        (this.folder, this.space, Longest) = (folder, space, space > 0 ? longest : TimeSpan.Zero);
-        if (space <= 0) return;
+        (this.folder, this.limit) = (folder, limit);
         Directory.CreateDirectory(folder);
         foreach (var path in Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories))
             try
@@ -65,10 +61,18 @@ sealed class Shelf
         File.Move(path + ".new", path, true);
     }
 
+    /// <summary>A tenth of the disk, and two gigabytes at least, stay free for the server itself. What is on its way counts as here.</summary>
+    long Free()
+    {
+        if (limit is { } most) return most - entries.Values.Sum(e => e.Slip.Size);
+        var disk = new DriveInfo(Path.GetFullPath(folder));
+        var coming = entries.Values.Where(e => e.Slip.Until is null).Sum(e => e.Slip.Size - (File.Exists(PathOf(e)) ? new FileInfo(PathOf(e)).Length : 0));
+        return disk.AvailableFreeSpace - Math.Max(2_000_000_000, disk.TotalSize / 10) - coming;
+    }
+
     /// <summary>Null when it is on the shelf now, else why not.</summary>
     public async Task<(string? Why, Note.Lying? New)> PutAsync(Socket socket, Stream stream, Note put, CancellationToken stop)
     {
-        if (space <= 0) return ("off", null);
         if (!IsName(put.Id) || !IsName(put.Room) || put.Size <= 0 || put.Blob is not { Length: < 4096 } blob || put.Secret is not { Length: 16 }) return ("wrong", null);
         var owner = Room.IdOf(put.Secret);
         Entry? entry;
@@ -83,8 +87,9 @@ sealed class Shelf
             }
             else
             {
-                if (entries.Values.Count(e => e.Room == put.Room) >= MostInOne || put.Size > space - entries.Values.Sum(e => e.Slip.Size) || put.Size > new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace - Spare) return ("space", null);
-                entries[put.Id] = entry = new Entry(put.Room, new Slip { Id = put.Id, Owner = owner, Blob = blob, Size = put.Size, Seconds = Math.Clamp(put.Seconds, 1, (long)Longest.TotalSeconds) });
+                if (entries.Values.Count(e => e.Room == put.Room) >= MostInOne) return ("many", null);
+                if (put.Size > Free()) return ("space", null);
+                entries[put.Id] = entry = new Entry(put.Room, new Slip { Id = put.Id, Owner = owner, Blob = blob, Size = put.Size, Seconds = Math.Clamp(put.Seconds, 1, (long)Note.Longest.TotalSeconds) });
                 Save(entry);
             }
             entry.Busy = socket;

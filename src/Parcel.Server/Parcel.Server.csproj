@@ -6,11 +6,13 @@
     <!-- Made for Linux only. -->
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- One process for each connection: small ones that share the file in memory. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <!-- One file that needs nothing installed. -->
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
   </PropertyGroup>
   <ItemGroup>

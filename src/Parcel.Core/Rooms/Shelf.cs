@@ -31,18 +31,10 @@ public sealed partial class Room
 
     /// <summary>What lies in the room, the newest first.</summary>
     public Left[] Shelf { get { lock (gate) return [.. shelf.Values.Where(l => l.Until > DateTime.UtcNow).OrderByDescending(l => l.Until)]; } }
-    /// <summary>The longest the server keeps something. Zero: it keeps nothing.</summary>
-    public TimeSpan Longest { get; private set; }
-
-    void Stock(Note joined)
-    {
-        lock (gate) shelf.Clear();
-        Longest = TimeSpan.FromSeconds(joined.Seconds);
-    }
 
     void Lay(Note.Lying lying)
     {
-        if (Seal.Open(key, lying.Blob, "shelf " + lying.Id) is not { } text || JsonSerializer.Deserialize(text, RoomJson.Default.Label) is not { Key.Length: 32 } label) return;
+        if (Seal.Open(key, lying.Blob, "shelf " + lying.Id) is not { } text || Wire.Read(text, RoomJson.Default.Label) is not { Key.Length: 32, Name: not null, By: not null } label) return;
         static string Plain(string s) => new([.. s.Where(c => !char.IsControl(c)).Take(200)]);
         lock (gate) shelf[lying.Id] = new Left(lying.Id, Plain(label.Name), Plain(label.By), lying.Owner == Me, label.Files, label.Total, DateTime.UtcNow.AddSeconds(lying.Seconds), lying.Size) { Key = label.Key };
     }
@@ -85,9 +77,9 @@ public sealed partial class Room
         catch (Exception e) when (e is IOException or SocketException or InvalidDataException or OperationCanceledException) { }
     }
 
-    async Task<NetworkStream> AskAsync(Note note, CancellationToken ct)
+    async Task<Stream> AskAsync(Note note, CancellationToken ct)
     {
-        var stream = new NetworkStream(await DialServerAsync(false, ct), true);
+        var stream = await door.OpenAsync(0, ct);
         try { await Wire.ReadAsync(stream, ct); await Wire.SendAsync(stream, note, ct); return stream; }
         catch { await stream.DisposeAsync(); throw; }
     }
@@ -133,8 +125,7 @@ public sealed partial class Room
             if (ready.Kind != "ready") return ready.Why switch
             {
                 "space" => "서버에 남은 공간이 모자랍니다.",
-                "room" => "서버에 이 방이 없습니다.",
-                "off" => "이 서버는 파일을 올려 둘 수 없게 설정돼 있습니다.",
+                "many" => "방에 올려 둔 것이 너무 많습니다.",
                 _ => "서버가 거절했습니다.",
             };
             // Up to the last whole message that is there.
@@ -205,7 +196,7 @@ public sealed partial class Room
                         try
                         {
                             if (kind == 2) { into.Write(body.Span); Interlocked.Add(ref t.done, body.Length); }
-                            else if (JsonSerializer.Deserialize(body.Span, RoomJson.Default.Word) is { } item) into.Begin(item);
+                            else if (Wire.Read(body.Span, RoomJson.Default.Word) is { } item) into.Begin(item);
                         }
                         // A full disk or a forbidden folder does not pass by waiting.
                         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return "파일을 저장하지 못했습니다. " + e.Message; }

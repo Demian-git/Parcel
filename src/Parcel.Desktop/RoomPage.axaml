@@ -31,21 +31,12 @@
             <StackPanel Spacing="16">
               <StackPanel Spacing="4">
                 <TextBlock Classes="h4" Text="새 방 만들기" />
-                <TextBlock Classes="small wrap" Text="리눅스 서버에 parcel-room을 설치하면 주소와 열쇠가 나옵니다. 들어오는 사람에게는 열쇠가 필요 없습니다." />
+                <TextBlock x:Name="NewNote" Classes="small wrap" />
               </StackPanel>
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="label" Text="서버 주소" />
-                  <TextBox x:Name="Address" PlaceholderText="room.example.com" AutomationProperties.Name="방 서버 주소" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="6">
-                  <TextBlock Classes="label" Text="방 만들기 열쇠" />
-                  <TextBox x:Name="ServerKey" PasswordChar="•" AutomationProperties.Name="방 만들기 열쇠" />
-                </StackPanel>
-              </Grid>
-              <Grid ColumnDefinitions="*,Auto">
-                <Button x:Name="ShowGuide" Classes="link" Content="서버 설치 방법" HorizontalAlignment="Left" Margin="-8,0,0,0" />
-                <Button x:Name="Open" Grid.Column="1" Classes="primary" Content="방 만들기" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <ComboBox x:Name="Servers" Height="36" PlaceholderText="서버 고르기" AutomationProperties.Name="방을 만들 서버" />
+                <Button x:Name="Open" Grid.Column="1" Classes="primary" Content="방 만들기" Height="36" />
+                <Button x:Name="AddServer" Content="서버 추가" HorizontalAlignment="Left" />
               </Grid>
             </StackPanel>
           </Border>

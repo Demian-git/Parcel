@@ -26,6 +26,8 @@
     <!-- Unchanged, as its makers publish it; fetch.sh gets and checks it. -->
     <EmbeddedResource Include="../../vendor/rclone-windows.zip" LogicalName="rclone.zip" Condition="'$(RuntimeIdentifier)' == 'win-x64'" />
     <EmbeddedResource Include="../../vendor/rclone-linux.zip" LogicalName="rclone.zip" Condition="'$(RuntimeIdentifier)' != 'win-x64'" />
+    <!-- The room server for Linux, which the app puts on the user's server; server.sh makes it. -->
+    <EmbeddedResource Include="../../vendor/parcel-room-*.gz" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Parcel.Core/Parcel.Core.csproj" />

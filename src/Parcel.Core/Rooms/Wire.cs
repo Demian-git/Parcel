@@ -8,21 +8,18 @@ namespace Parcel.Core.Rooms;
 public sealed class Note
 {
     public const int Version = 1;
-    public const int DefaultPort = 8722;
+    /// <summary>The longest something may lie on a server.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromDays(30);
 
     public required string Kind { get; set; }
     /// <summary>Hello: the server's version of this protocol.</summary>
     public int Speaks { get; set; }
-    /// <summary>Hello: what a proof has to be made for.</summary>
-    public byte[]? Nonce { get; set; }
     public string? Room { get; set; }
     /// <summary>Join: known to this member alone. The member's id is its hash, so nobody can take the place of another.</summary>
     public byte[]? Secret { get; set; }
-    /// <summary>Join: that this member may open rooms on the server.</summary>
-    public byte[]? Proof { get; set; }
     public string? Id { get; set; }
     public byte[]? Blob { get; set; }
-    /// <summary>Joined: where the server sees this app, which is where others may reach it through its router.</summary>
+    /// <summary>From: what sshd knows of who comes. Joined: where the server sees this app, which is where others may reach it through its router.</summary>
     public string? Seen { get; set; }
     public List<Member>? Members { get; set; }
     /// <summary>Relay: two connections with the same token are joined.</summary>
@@ -33,7 +30,7 @@ public sealed class Note
     public Lying? File { get; set; }
     public long Size { get; set; }
     public long At { get; set; }
-    /// <summary>Put: how long it stays. Joined: the longest the server allows.</summary>
+    /// <summary>Put: how long it stays.</summary>
     public long Seconds { get; set; }
 
     /// <summary>A file on the server: only its size and its end are known there.</summary>
@@ -62,6 +59,12 @@ public static class Wire
         BinaryPrimitives.WriteInt32BigEndian(all, body.Length);
         body.CopyTo(all, 4);
         return all;
+    }
+
+    /// <summary>What a member wrote. Null when it makes no sense: others in the room are not trusted to be right.</summary>
+    public static T? Read<T>(ReadOnlySpan<byte> text, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type) where T : class
+    {
+        try { return JsonSerializer.Deserialize(text, type); } catch (JsonException) { return null; }
     }
 
     public static ValueTask SendAsync(Stream stream, Note note, CancellationToken ct = default) => stream.WriteAsync(Pack(note), ct);

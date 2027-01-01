@@ -24,12 +24,17 @@ public sealed class RoomWindowTests : RoomTests
     {
         places = new Places(Path.Combine(home, "app"));
         drives = new Drives(SftpServer.Rclone, places);
+        drives.Settings.Servers.Add(new Server { Name = "집 서버", Host = "nas.example.com", User = "kim" });
+        drives.Settings.Servers.Add(new Server { Host = "files.example.com", User = "minji", Port = 2222 });
+        drives.Save();
         window = Open();
     }
 
     MainWindow Open()
     {
         var made = new MainWindow(new Drives(SftpServer.Rclone, places), places) { Height = 900 };
+        // There is no SSH server to put the room's program on, so the test has one already.
+        made.Rooms.Instead = ((server, _) => server.Host == "nas.example.com" ? Task.CompletedTask : throw new InvalidOperationException("이 서버는 안 됩니다."), DoorOf);
         made.Rooms.Changed += () => Dispatcher.UIThread.Post(made.Refresh);
         made.Show();
         return made;
@@ -39,15 +44,18 @@ public sealed class RoomWindowTests : RoomTests
     public async Task Open_a_room_send_and_leave_files()
     {
         Click(Get<Button>("OpenRoom"));
-        foreach (var name in new[] { "MyName", "InviteBox", "Address", "ServerKey" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
+        foreach (var name in new[] { "MyName", "InviteBox" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
         Shot("room-1-empty");
         Click(Get<Button>("Open"));
         Assert.Equal("내 이름을 입력하세요.", Get<TextBlock>("ProblemText").Text);
-        (Get<TextBox>("MyName").Text, Get<TextBox>("Address").Text, Get<TextBox>("ServerKey").Text) = ("가람", $"127.0.0.1:{server.Port}", "WRONG");
+        Get<TextBox>("MyName").Text = "가람";
         Click(Get<Button>("Open"));
-        await See(() => Texts().Contains("방 만들기 열쇠가 맞지 않습니다."));
+        await See(() => Texts().Contains("방을 만들 서버를 고르세요."));
+        Get<ComboBox>("Servers").SelectedIndex = 1;
+        Click(Get<Button>("Open"));
+        await See(() => Texts().Contains("이 서버는 안 됩니다."));
         Shot("room-2-wrong");
-        Get<TextBox>("ServerKey").Text = Key;
+        Get<ComboBox>("Servers").SelectedIndex = 0;
         Click(Get<Button>("Open"));
         await See(() => window.Rooms.Room is not null && Get<StackPanel>("Inside").IsVisible);
         Shot("room-3-alone");
@@ -89,8 +97,7 @@ public sealed class RoomWindowTests : RoomTests
         third.GoRoom();
         Dispatcher.UIThread.RunJobs();
         Assert.Null(third.Rooms.Room);
-        Assert.Equal(("가람", $"127.0.0.1:{server.Port}", Key), (third.Rooms.Settings.Name, third.Rooms.Settings.Server, Secret.Reveal(third.Rooms.Settings.ServerKey)));
-        Assert.DoesNotContain(OperatingSystem.IsWindows() ? Key : "nothing", File.ReadAllText(places.Settings));
+        Assert.Equal(("가람", third.Drives.Settings.Servers[0].Id), (third.Rooms.Settings.Name, third.Rooms.Settings.Server));
         third.Close();
         await drives.DisposeAsync();
     }

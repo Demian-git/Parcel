@@ -18,28 +18,24 @@
 ## 방
 
 - **PC에서 PC로 바로**: 방에 있는 사람에게 파일이나 폴더를 보내면, 받는 사람이 **받기**를 누를 때 두 PC가 직접 주고받습니다. 서로 다른 집의 공유기 뒤에 있어도 대개 됩니다. 길이 없으면 서버가 전해 주고, 어느 쪽인지 사람마다 보입니다.
-- **방에 올려 두기**: 모두가 받을 수 있게 서버에 올립니다. 10분부터 7일까지 고른 시간이 지나면 서버에서 지워집니다. 올린 사람이 꺼져 있어도, 나중에 들어온 사람도 받을 수 있습니다.
+- **방에 올려 두기**: 모두가 받을 수 있게 서버에 올립니다. 10분부터 30일까지 고른 시간이 지나면 서버에서 지워집니다. 올린 사람이 꺼져 있어도, 나중에 들어온 사람도 받을 수 있습니다.
 - **서버는 내용을 모릅니다**: 파일, 파일 이름, 사람 이름은 초대 코드로 만든 키로 PC에서 암호화합니다. 서버에는 코드가 가지 않습니다.
 - **끊기면 이어서**: 보내기, 올리기, 받기 모두 끊긴 자리부터 다시 갑니다.
 
-받은 파일은 다운로드 폴더에 들어가고, 같은 이름이 있으면 번호를 붙입니다. 초대를 가진 사람은 누구나 들어올 수 있으니 함께할 사람에게만 보내세요.
+받은 파일은 다운로드 폴더에 들어가고, 같은 이름이 있으면 번호를 붙입니다.
 
-### 방 서버
+### 방 만들기
 
-방을 만들 사람만 리눅스 서버 한 대가 필요합니다. 들어가는 사람은 초대만 있으면 됩니다.
+**방**에서 앱에 추가해 둔 서버를 고르고 **방 만들기**를 누른 다음, 나온 초대를 함께할 사람에게 보냅니다. 받은 사람은 초대를 붙여 넣기만 하면 됩니다.
 
-```sh
-curl -Lo parcel-room https://github.com/Demian-git/Parcel/releases/latest/download/parcel-room-linux-x64   # ARM은 parcel-room-linux-arm64
-chmod +x parcel-room
-sudo ./parcel-room install
-```
+서버는 SSH로 들어갈 수 있는 64비트 리눅스(x86-64, ARM64)면 됩니다. 나머지는 앱이 SSH로 합니다. 관리자 권한도, 새로 열 포트도 필요 없습니다.
 
-끝나면 **서버 주소**와 **방 만들기 열쇠**가 나옵니다. 앱의 **방 → 새 방 만들기**에 넣으세요. 밖에서도 들어오게 하려면 TCP 8722 포트를 열고(집이라면 공유기에서 이 서버로 넘기고) 주소에는 밖에서 보이는 도메인이나 공인 IP를 씁니다.
-
-- 올려 둔 파일은 모두 합쳐 20GB까지, 길게는 7일까지 둡니다. `install --space 100G --days 30`처럼 바꾸고, `--space 0`이면 올려 두기를 끕니다. 포트는 `--port`로 바꿉니다.
-- 새 버전으로 바꿀 때도 새 파일로 `install`을 다시 하면 됩니다. 열쇠와 올려 둔 파일은 그대로 있습니다. 붙였던 옵션은 다시 붙이세요.
-- `parcel-room key`는 열쇠를 다시 보여 주고, `parcel-room uninstall`은 올려 둔 파일까지 지웁니다.
-- 마지막 사람이 나가고 10분이 지나면 방이 닫힙니다. 올려 둔 파일이 있으면 그것이 사라질 때까지 열려 있습니다.
+- 앱이 서버의 `~/.local/share/parcel-room`에 작은 프로그램을 두고, 방이 있는 동안만 실행합니다.
+- 방마다 `~/.ssh/authorized_keys`에 한 줄이 들어갑니다. 초대로 들어온 사람은 그 방만 쓸 수 있고, 명령 실행, 서버의 파일, 포트 전달은 모두 막혀 있습니다.
+- 하루 동안 아무도 없고 올려 둔 파일도 없으면 방이 사라지고 그 줄도 지워집니다.
+- 초대에는 서버의 사용자 이름과 주소가 들어 있습니다. 밖에 있는 사람을 부르려면 서버를 밖에서 보이는 주소로 추가해 두어야 합니다.
+- 초대를 가진 사람은 누구나 들어올 수 있으니 함께할 사람에게만 보내세요.
+- 올려 둔 파일은 서버 디스크의 10%(최소 2GB)를 남기는 데까지 받습니다.
 
 ## 설치
 
@@ -64,8 +60,9 @@ sudo ./parcel-room install
 
 ```sh
 ./fetch.sh                      # rclone을 받아 해시를 확인
+./server.sh                     # 앱에 들어갈 리눅스용 방 서버
 dotnet test tests/Parcel.Tests  # 진짜 SFTP 서버와 드라이브로 검사 (Linux는 FUSE, Windows는 WinFsp)
-./build.sh                      # dist/Parcel.exe, dist/parcel-room-linux-*
+./build.sh                      # dist/Parcel.exe
 ./release.sh "바뀐 점"           # Directory.Build.props의 버전으로 GitHub에 배포
 ```
 
@@ -74,9 +71,8 @@ dotnet test tests/Parcel.Tests  # 진짜 SFTP 서버와 드라이브로 검사 (
 | 폴더 | 내용 |
 | --- | --- |
 | `src/Parcel.Core` | 드라이브, 방, 설정, 업데이트. 화면을 모릅니다 |
-| `src/Parcel.Server` | 리눅스용 방 서버 `parcel-room` |
+| `src/Parcel.Server` | 앱이 리눅스 서버에 두는 방 서버 `parcel-room` |
 | `src/Parcel.Desktop` | Windows 앱 (Avalonia, Chalk 디자인) |
-| `tests/server.sh` | 방 서버를 진짜 systemd에 설치하고 지워 보는 검사 (GitHub Actions) |
 | `tests/smoke.ps1` | 완성된 exe를 실제 Windows에서 써 보는 검사 (GitHub Actions) |
 
-[rclone](https://rclone.org)이 SFTP와 캐시를, [WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos](https://github.com/winfsp/winfsp)가 드라이브를 맡습니다. [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt)
+[rclone](https://rclone.org)이 SFTP와 캐시를, [WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos](https://github.com/winfsp/winfsp)가 드라이브를, [Tmds.Ssh](https://github.com/tmds/Tmds.Ssh)가 방의 SSH를 맡습니다. [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt)

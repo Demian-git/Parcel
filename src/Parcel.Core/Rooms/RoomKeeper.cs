@@ -6,21 +6,22 @@ namespace Parcel.Core.Rooms;
 public sealed class RoomSettings
 {
     public string Name { get; set; } = "";
-    /// <summary>Where this PC opens rooms, and the key for it, readable only by this Windows account.</summary>
-    public string Server { get; set; } = "";
-    public string? ServerKey { get; set; }
+    /// <summary>The server the last room was made on.</summary>
+    public string? Server { get; set; }
     /// <summary>Makes this PC the same member when it comes back to a room.</summary>
     public string? Device { get; set; }
     /// <summary>The room this PC is in, entered again at the next start.</summary>
     public string? Invite { get; set; }
-    public bool Opened { get; set; }
 }
 
 /// <summary>The one room this PC is in, until the user leaves it.</summary>
-public sealed class RoomKeeper(Settings settings, Action save, string downloads) : IAsyncDisposable
+public sealed class RoomKeeper(Settings settings, Action save, string downloads, RoomHost host) : IAsyncDisposable
 {
     readonly CancellationTokenSource stop = new();
     CancellationTokenSource? returning;
+
+    /// <summary>For tests, where no SSH server is.</summary>
+    internal (Func<Server, Invite, Task> Open, Func<Invite, IDoor> Door)? Instead { get; set; }
 
     public RoomSettings Settings => settings.Room;
     public Room? Room { get; private set; }
@@ -31,36 +32,45 @@ public sealed class RoomKeeper(Settings settings, Action save, string downloads)
     public event Action<Transfer>? Offered;
 
     /// <summary>Opens a new room. Null when that worked, else what to tell.</summary>
-    public async Task<string?> OpenAsync(string address, string key, string name)
+    public async Task<string?> OpenAsync(Server server, string name)
     {
-        if (Invite.New(address) is not { } invite) return "서버 주소를 확인하세요. 예: room.example.com 또는 192.168.0.10";
-        var trouble = await EnterAsync(invite, key, name);
-        if (trouble is not null) return trouble;
-        (Settings.Server, Settings.ServerKey) = (address.Trim(), Secret.Protect(key.Trim()));
-        save();
+        var invite = Invite.New(server.User, server.Host, server.Port);
+        try { await Task.Run(() => Instead is { } other ? other.Open(server, invite) : host.OpenAsync(server, invite)); }
+        catch (InvalidOperationException e) { return e.Message; }
+        Settings.Server = server.Id;
+        try { await GoInAsync(invite, name.Trim(), default); }
+        catch (RefusedException) { return "방은 만들었지만 서버가 초대 키를 받아 주지 않습니다. 서버의 sshd 설정에서 AuthorizedKeysFile과 PubkeyAuthentication을 확인하세요."; }
+        catch (InvalidOperationException e) { return e.Message; }
+        Keep(invite, name);
         return null;
     }
 
     public async Task<string?> JoinAsync(string text, string name) =>
-        Invite.Parse(text) is { } invite ? await EnterAsync(invite, null, name) : "초대를 확인하세요. 주소/XXXX-XXXX-XXXX 모양입니다.";
+        Invite.Parse(text) is { } invite ? await EnterAsync(invite, name) : "초대를 확인하세요. 사용자@주소/XXXX-XXXX-XXXX 모양입니다.";
 
-    async Task<string?> EnterAsync(Invite invite, string? key, string name)
+    async Task<string?> EnterAsync(Invite invite, string name)
     {
-        try { await GoInAsync(invite, key, name.Trim(), default); }
+        try { await GoInAsync(invite, name.Trim(), default); }
+        catch (RefusedException e) { return e.Message == SshDoor.NoRoom ? "그런 방이 없습니다. 초대를 다시 확인하세요. 하루 넘게 아무도 없던 방은 사라집니다." : e.Message; }
         catch (InvalidOperationException e) { return e.Message; }
-        (Settings.Name, Settings.Invite, Settings.Opened) = (name.Trim(), invite.ToString(), key is not null);
-        save();
+        Keep(invite, name);
         return null;
     }
 
-    async Task GoInAsync(Invite invite, string? key, string name, CancellationToken ct)
+    void Keep(Invite invite, string name)
+    {
+        (Settings.Name, Settings.Invite) = (name.Trim(), invite.ToString());
+        save();
+    }
+
+    async Task GoInAsync(Invite invite, string name, CancellationToken ct)
     {
         if (Secret.Reveal(Settings.Device) is not { } device)
         {
             device = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             Settings.Device = Secret.Protect(device);
         }
-        var room = await Room.EnterAsync(invite, key, name, downloads, Convert.FromHexString(device), ct: ct);
+        var room = await Room.EnterAsync(invite, name, downloads, Convert.FromHexString(device), Instead?.Door(invite), ct: ct);
         room.Changed += () => Changed?.Invoke();
         room.Offered += t => Offered?.Invoke(t);
         (Room, Trouble) = (room, null);
@@ -77,10 +87,10 @@ public sealed class RoomKeeper(Settings settings, Action save, string downloads)
         Changed?.Invoke();
         try
         {
-            while (true)
+            for (var refused = 0; ;)
             {
-                try { await GoInAsync(invite, Settings.Opened ? Secret.Reveal(Settings.ServerKey) : null, Settings.Name, trying.Token); break; }
-                catch (RefusedException e) { (Trouble, Settings.Invite) = (e.Message, null); save(); break; }
+                try { await GoInAsync(invite, Settings.Name, trying.Token); break; }
+                catch (RefusedException) when (++refused == 3) { (Trouble, Settings.Invite) = ("지난번 방은 사라졌습니다. 하루 넘게 아무도 없던 방은 사라집니다.", null); save(); break; }
                 catch (InvalidOperationException e) { Trouble = e.Message; }
                 Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(15), trying.Token);

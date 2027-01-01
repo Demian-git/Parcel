@@ -37,9 +37,8 @@ public sealed class Tunnel : IDisposable
     /// Both show that they have the key of this meeting, and make new keys for this connection. <paramref name="heard"/> is
     /// the other's greeting when it was read already. Null: it is somebody else.
     /// </summary>
-    public static async Task<Tunnel?> GreetAsync(Socket socket, byte[] meeting, byte[] key, bool lead, bool direct, byte[]? heard, CancellationToken ct)
+    public static async Task<Tunnel?> GreetAsync(Stream stream, Socket? socket, byte[] meeting, byte[] key, bool lead, bool direct, byte[]? heard, CancellationToken ct)
     {
-        var stream = new NetworkStream(socket, ownsSocket: true);
         var own = new byte[Greeting];
         meeting.CopyTo(own, 0);
         RandomNumberGenerator.Fill(own.AsSpan(16, 16));

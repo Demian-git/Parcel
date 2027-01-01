@@ -71,6 +71,11 @@ public sealed class Transfer
     {
         List<Item> all = [];
         foreach (var path in paths.Select(p => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(p))))
+            // What vanishes while it is listed is left out.
+            try { Add(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return all;
+
+        void Add(string path)
         {
             if (File.Exists(path)) all.Add(Of(new FileInfo(path), System.IO.Path.GetFileName(path)));
             else if (Directory.Exists(path))
@@ -86,7 +91,7 @@ public sealed class Transfer
                 }
             }
         }
-        return all;
+
         static Item Of(FileInfo file, string name) => new(name, file.FullName, file.Length, file.LastWriteTimeUtc, false);
     }
 }
@@ -135,9 +140,9 @@ sealed class Incoming(string root) : IDisposable
         file = null;
         var path = Free(final);
         File.Move(part, path);
-        try { if (current!.Time > DateTime.UnixEpoch) File.SetLastWriteTimeUtc(path, current.Time); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
         // As browsers mark what they download: Windows asks before it starts such a program.
         if (OperatingSystem.IsWindows()) try { File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        try { if (current!.Time > DateTime.UnixEpoch) File.SetLastWriteTimeUtc(path, current.Time); } catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { }
         if (First == final) First = path;
         (current, At) = (null, 0);
         Next++;

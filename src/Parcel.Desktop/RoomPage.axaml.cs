@@ -21,7 +21,7 @@ public partial class RoomPage : Page
 
     readonly MainWindow window;
     readonly Dictionary<string, Row> rows = [];
-    TimeSpan longest = TimeSpan.MinValue;
+    string listed = "-";
     bool busy;
 
     public RoomPage(MainWindow window)
@@ -30,12 +30,12 @@ public partial class RoomPage : Page
         Title = "방";
         InitializeComponent();
         var known = window.Rooms.Settings;
-        (MyName.Text, Address.Text, ServerKey.Text) = (known.Name, known.Server, Secret.Reveal(known.ServerKey));
+        MyName.Text = known.Name;
         Join.Click += async (_, _) => await EnterAsync(Join, () => window.Rooms.JoinAsync(InviteBox.Text ?? "", MyName.Text!));
-        Open.Click += async (_, _) => await EnterAsync(Open, () => window.Rooms.OpenAsync(Address.Text ?? "", ServerKey.Text ?? "", MyName.Text!));
+        Open.Click += async (_, _) => await EnterAsync(Open, () => Servers.SelectedItem is ComboBoxItem { Tag: Server server } ? window.Rooms.OpenAsync(server, MyName.Text!) : Task.FromResult<string?>("방을 만들 서버를 고르세요."));
         InviteBox.KeyDown += (_, e) => { if (e.Key == Key.Enter && Join.IsEnabled) Join.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); };
         StopComing.Click += async (_, _) => await window.Rooms.LeaveAsync();
-        ShowGuide.Click += async (_, _) => { if (TopLevel.GetTopLevel(this) is { } top) await top.Launcher.LaunchUriAsync(new Uri($"https://github.com/{Updater.Repository}#방-서버")); };
+        AddServer.Click += (_, _) => window.Go(new ServerPage(window, null));
         CopyInvite.Click += async (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard || window.Rooms.Room is not { } room) return;
@@ -57,7 +57,10 @@ public partial class RoomPage : Page
         Clear.Click += (_, _) => window.Rooms.Room?.Clear();
         Offer(SendAll, () => window.Rooms.Room?.Peers ?? []);
         Pick(Put, paths => LeaveAsync(paths));
-        Drop(ShelfCard, LeaveAsync, () => window.Rooms.Room?.Longest > TimeSpan.Zero);
+        Drop(ShelfCard, LeaveAsync, () => window.Rooms.Room is not null);
+        Time.ItemsSource = Times.Select(t => t.Text + " 동안").ToList();
+        Time.SelectedIndex = 3;
+        ShelfNote.Text = "정한 시간이 지나면 사라집니다. 나중에 온 사람도 받을 수 있습니다.";
     }
 
     public RoomPage() : this(new MainWindow()) { }
@@ -92,6 +95,7 @@ public partial class RoomPage : Page
             (Coming.IsVisible, Forms.IsVisible) = (back is not null, back is null);
             ComingText.Text = $"지난번 방에 다시 들어가는 중입니다. {keeper.Trouble}";
             if (back is null && !busy && keeper.Trouble is { } trouble) (ProblemText.Text, Problem.IsVisible) = (trouble, true);
+            ShowServers();
             return;
         }
         Problem.IsVisible = false;
@@ -109,15 +113,21 @@ public partial class RoomPage : Page
         Alone.IsVisible = peers.Length == 0;
         PeopleHint.IsVisible = peers.Length > 0;
         SendAll.IsVisible = peers.Length > 1;
+    }
 
-        if (room.Longest != longest)
-        {
-            longest = room.Longest;
-            Time.ItemsSource = Times.Where(t => t.Time <= longest).Select(t => t.Text + " 동안").ToList();
-            Time.SelectedIndex = Math.Min(3, Time.ItemCount - 1);
-            Time.IsVisible = Put.IsVisible = longest > TimeSpan.Zero;
-        }
-        ShelfNote.Text = longest <= TimeSpan.Zero ? "이 서버는 파일을 올려 둘 수 없게 설정돼 있습니다." : "정한 시간이 지나면 사라집니다. 나중에 온 사람도 받을 수 있습니다.";
+    /// <summary>A room can be made on any server that is in Parcel already.</summary>
+    void ShowServers()
+    {
+        var servers = window.Drives.Settings.Servers;
+        var now = string.Join('|', servers.Select(s => $"{s.Id},{s.Title},{s.Address}"));
+        if (now == listed) return;
+        listed = now;
+        var any = servers.Count > 0;
+        (Servers.IsVisible, Open.IsVisible, AddServer.IsVisible) = (any, any, !any);
+        NewNote.Text = any ? "고른 서버가 서로를 이어 줍니다. 앱이 SSH로 들어가 준비하므로 서버에서 할 일은 없습니다." : "서로를 이어 줄 64비트 리눅스 서버가 필요합니다. SSH로 들어갈 수 있는 서버를 추가하세요.";
+        Servers.ItemsSource = servers.Select(s => new ComboBoxItem { Content = s.Name.Length > 0 ? $"{s.Name} ({s.Address})" : s.Address, Tag = s }).ToList();
+        var last = servers.FindIndex(s => s.Id == window.Rooms.Settings.Server);
+        Servers.SelectedIndex = last >= 0 ? last : servers.Count == 1 ? 0 : -1;
     }
 
     /// <summary>Rows stay the same controls while what they show is there, so that focus and pointer stay where they are.</summary>

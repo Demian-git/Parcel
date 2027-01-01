@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         (Drives, Places) = (drives, places);
         InitializeComponent();
         home = new HomePage(this);
-        Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads);
+        Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads, new RoomHost(kind => typeof(MainWindow).Assembly.GetManifestResourceStream($"parcel-room-{kind}.gz")));
         room = new RoomPage(this);
         Link(OpenHome, "IconDrive", "드라이브");
         Link(OpenRoom, "IconRoom", "방");

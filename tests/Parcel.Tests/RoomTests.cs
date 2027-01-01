@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Parcel.Core.Rooms;
 using Parcel.Hosting;
@@ -6,23 +8,50 @@ using Xunit;
 
 namespace Parcel.Tests;
 
+/// <summary>Straight to a test's server, without the SSH before it.</summary>
+public sealed class TestDoor(int server) : IDoor
+{
+    public async Task<Stream> OpenAsync(int port, CancellationToken ct)
+    {
+        var socket = Sock.New(port > 0 ? port : -1);
+        try { await socket.ConnectAsync(Sock.Fit(new IPEndPoint(IPAddress.Loopback, server), socket), ct); }
+        catch { socket.Dispose(); throw; }
+        var stream = new NetworkStream(socket, true);
+        await Wire.SendAsync(stream, new Note { Kind = "from", Room = Room, Seen = $"127.0.0.1:{((IPEndPoint)socket.LocalEndPoint!).Port}" }, ct);
+        return stream;
+    }
+
+    public required string Room { get; init; }
+}
+
 /// <summary>A real server and real members on this PC, each with folders of their own.</summary>
 public abstract class RoomTests : IAsyncDisposable
 {
-    protected const string Key = "TESTS-TESTS-TESTS-TESTS";
     protected readonly string home = Directory.CreateTempSubdirectory("parcel-room-").FullName;
-    protected RoomServer server;
+    protected RoomServer server = null!;
+    protected int port;
     protected readonly List<Room> rooms = [];
 
-    protected RoomTests() => server = Serve();
-    protected RoomServer Serve(int port = 0, long space = 1_000_000_000, TimeSpan? keep = null) => new(port, Key, Path.Combine(home, "server"), space, TimeSpan.FromDays(7), keep);
+    protected RoomTests() => Serve();
+
+    /// <summary>A server on the same port as the last one, which has to be gone.</summary>
+    protected void Serve(long? space = null)
+    {
+        var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, port));
+        listener.Listen(128);
+        port = ((IPEndPoint)listener.LocalEndPoint!).Port;
+        server = new RoomServer(listener, Path.Combine(home, "server"), null, space ?? 1_000_000_000);
+    }
 
     protected string Downloads(string name) => Path.Combine(home, name);
-    protected Invite Fresh() => Invite.New($"127.0.0.1:{server.Port}")!;
+    protected static Invite Fresh() => Invite.New("kim", "room.example.com", 22);
+    protected IDoor DoorOf(Invite invite) => new TestDoor(port) { Room = invite.Secrets().Room };
 
-    protected async Task<Room> EnterAsync(Invite invite, string name, bool opens = false, bool straight = true, byte[]? device = null)
+    protected async Task<Room> EnterAsync(Invite invite, string name, bool straight = true, byte[]? device = null)
     {
-        var room = await Room.EnterAsync(invite, opens ? Key : null, name, Downloads(name), device, straight);
+        var room = await Room.EnterAsync(invite, name, Downloads(name), device, DoorOf(invite), straight);
         lock (rooms) rooms.Add(room);
         return room;
     }
@@ -57,7 +86,7 @@ public sealed class DirectRoomTests : RoomTests
     public async Task Everybody_gets_files_straight_from_the_sender()
     {
         var invite = Fresh();
-        var a = await EnterAsync(invite, "가람", opens: true);
+        var a = await EnterAsync(invite, "가람");
         var (b, c) = (await EnterAsync(Invite.Parse(invite.ToString().ToLowerInvariant())!, "나리"), await EnterAsync(invite, "다온"));
         await Until(() => rooms.All(r => r.Peers.Length == 2 && r.Peers.All(p => p.State == PeerState.Direct)), "all connected");
         Assert.Equal(["나리", "다온"], a.Peers.Select(p => p.Name));
@@ -86,7 +115,6 @@ public sealed class DirectRoomTests : RoomTests
         Assert.Equal(0, server.Relayed);
 
         // Connections between members do without the server. Both ways at once.
-        var port = server.Port;
         await server.DisposeAsync();
         await Until(() => rooms.All(r => r.State == RoomState.Lost), "the server is missed");
         var (one, two) = (Make("하나.bin", 20_000_000), Make("둘.bin", 20_000_000));
@@ -98,11 +126,9 @@ public sealed class DirectRoomTests : RoomTests
         Same(one, Path.Combine(Downloads("나리"), "하나.bin"));
         Same(two, Path.Combine(Downloads("가람"), "둘.bin"));
 
-        // The server comes back empty. Who opened the room brings it back, and the others find it.
-        server = Serve(port);
+        // The server comes back and knows nothing. All find each other again.
+        Serve();
         foreach (var r in rooms) r.TryNow();
-        await Until(() => a.State == RoomState.In, "opened again");
-        b.TryNow(); c.TryNow();
         await Until(() => rooms.All(r => r.State == RoomState.In), "back", 40);
         await c.DisposeAsync();
         await Until(() => a.Peers.Length == 1 && b.Peers.Length == 1, "a goodbye is seen at once", 5);
@@ -115,7 +141,7 @@ public sealed class RelayRoomTests : RoomTests
     public async Task Where_no_straight_way_is_the_server_carries_and_breaks_are_mended()
     {
         var invite = Fresh();
-        var a = await EnterAsync(invite, "가람", opens: true, straight: false);
+        var a = await EnterAsync(invite, "가람", straight: false);
         var b = await EnterAsync(invite, "나리", straight: false);
         await Until(() => a.Peers is [{ State: PeerState.Relayed }] && b.Peers is [{ State: PeerState.Relayed }], "relayed");
         var big = Make("큰 파일.bin", 150_000_000);
@@ -125,15 +151,12 @@ public sealed class RelayRoomTests : RoomTests
         b.Accept(b.Transfers[0]);
         await Until(() => b.Transfers[0].Done > 5_000_000, "under way");
         // The server dies in the middle and comes back with nothing in its memory.
-        var port = server.Port;
         await server.DisposeAsync();
         var first = server.Relayed;
         Assert.InRange(first, 5_000_000, 149_000_000);
         await Until(() => b.Transfers[0].State == TransferState.Waiting, "the break is seen");
-        server = Serve(port);
-        a.TryNow();
-        await Until(() => a.State == RoomState.In, "opened again");
-        b.TryNow();
+        Serve();
+        foreach (var r in rooms) r.TryNow();
         await Until(() => a.Transfers[0].Over && b.Transfers[0].Over, "the rest", 60);
         Assert.Equal((TransferState.Done, TransferState.Done), (a.Transfers[0].State, b.Transfers[0].State));
         Same(big, Path.Combine(Downloads("나리"), "큰 파일.bin"));
@@ -158,19 +181,17 @@ public sealed class ShelfRoomTests : RoomTests
     {
         var invite = Fresh();
         var device = RandomNumberGenerator.GetBytes(32);
-        var a = await EnterAsync(invite, "가람", opens: true, device: device);
+        var a = await EnterAsync(invite, "가람", device: device);
         var b = await EnterAsync(invite, "나리");
-        Assert.Equal(TimeSpan.FromDays(7), a.Longest);
         var big = Make("앨범/큰 파일.bin", 120_000_000);
         var small = Make("앨범/글.txt", 10);
         File.WriteAllText(small, "아주 비밀스러운 글");
         await a.LeaveAsync([Path.Combine(home, "from", "앨범")], TimeSpan.FromHours(1));
         // The server breaks off in the middle of the upload.
         await Until(() => a.Transfers[0].Done > 5_000_000, "under way");
-        var port = server.Port;
         await server.DisposeAsync();
         Assert.Empty(b.Shelf);
-        server = Serve(port);
+        Serve();
         await Until(() => a.Transfers[0].Over, "uploaded");
         Assert.Equal((TransferState.Done, null), (a.Transfers[0].State, a.Transfers[0].Trouble));
         foreach (var r in rooms) r.TryNow();
@@ -186,16 +207,16 @@ public sealed class ShelfRoomTests : RoomTests
         foreach (var file in stored)
             foreach (var word in new[] { "앨범", "글.txt", "가람", "비밀스러운" }) Assert.Equal(-1, File.ReadAllBytes(file).AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(word)));
 
-        // Everybody leaves, the server starts anew, and it is still there. Others come later and need no key.
+        // Everybody leaves, the server starts anew, and it is still there. Others come later.
         foreach (var r in rooms) await r.DisposeAsync();
         await server.DisposeAsync();
-        server = Serve(port, keep: TimeSpan.FromMilliseconds(1));
+        Serve();
         var late = await EnterAsync(invite, "다온");
         await Until(() => late.Shelf.Length == 1, "still there");
         late.Fetch(late.Shelf[0]);
         await Until(() => late.Transfers[0].Done > 5_000_000, "under way");
         await server.DisposeAsync();
-        server = Serve(port, keep: TimeSpan.FromMilliseconds(1));
+        Serve();
         await Until(() => late.Transfers[0].Over, "downloaded", 60);
         Assert.Equal((TransferState.Done, null), (late.Transfers[0].State, late.Transfers[0].Trouble));
         Same(big, Path.Combine(Downloads("다온"), "앨범", "큰 파일.bin"));
@@ -219,37 +240,70 @@ public sealed class ShelfRoomTests : RoomTests
 public sealed class DoorRoomTests : RoomTests
 {
     [Fact]
-    public async Task Only_those_who_may_come_in()
+    public async Task A_full_server_and_a_wrong_one_are_told()
     {
-        async Task Refused(string says, Invite invite, string? key) =>
-            Assert.Contains(says, (await Assert.ThrowsAnyAsync<InvalidOperationException>(() => Room.EnterAsync(invite, key, "누구", Downloads("누구")))).Message);
-        var invite = Fresh();
-        await Refused("그런 방이 없습니다", invite, null);
-        await Refused("열쇠가 맞지 않습니다", invite, "WRONG");
-        using var silent = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var silent = new TcpListener(IPAddress.Loopback, 0);
         silent.Start();
-        var port = ((System.Net.IPEndPoint)silent.LocalEndpoint).Port;
         _ = Task.Run(async () => { using var c = await silent.AcceptTcpClientAsync(); await c.GetStream().WriteAsync("SSH-2.0-OpenSSH_9.9\r\n"u8.ToArray()); await Task.Delay(1000); });
-        await Refused("방 서버가 아닙니다", Invite.New($"127.0.0.1:{port}")!, "x");
+        var wrong = new TestDoor(((IPEndPoint)silent.LocalEndpoint).Port) { Room = "x" };
+        Assert.Contains("방이 열리지 않습니다", (await Assert.ThrowsAsync<InvalidOperationException>(() => Room.EnterAsync(Fresh(), "누구", Downloads("누구"), door: wrong))).Message);
 
         await server.DisposeAsync();
-        server = Serve(space: 1000);
-        invite = Fresh();
-        var a = await EnterAsync(invite, "가람", opens: true);
+        Serve(space: 1000);
+        var a = await EnterAsync(Fresh(), "가람");
         await a.LeaveAsync([Make("크다.bin", 5000)], TimeSpan.FromHours(1));
         await Until(() => a.Transfers[0].Over, "too big");
         Assert.Equal((TransferState.Failed, "서버에 남은 공간이 모자랍니다."), (a.Transfers[0].State, a.Transfers[0].Trouble));
     }
 
     [Fact]
+    public async Task Nonsense_from_a_member_stops_nobody()
+    {
+        var invite = Fresh();
+        var a = await EnterAsync(invite, "가람");
+        var (room, key) = (invite.Secrets().Room, invite.Secrets().Key);
+        foreach (var card in new[] { "{}", "not json", "{\"name\":null}", "{\"name\":\"나리\"}" })
+        {
+            await using var stream = await DoorOf(invite).OpenAsync(0, default);
+            await Wire.ReadAsync(stream);
+            var secret = RandomNumberGenerator.GetBytes(16);
+            var me = Room.IdOf(secret);
+            byte[] Sealed(string text, string about) => Seal.Close(key, System.Text.Encoding.UTF8.GetBytes(text), about);
+            await Wire.SendAsync(stream, new Note { Kind = "join", Room = room, Secret = secret, Blob = Sealed(card, "card " + me) });
+            Assert.Equal("joined", (await Wire.ReadAsync(stream)).Kind);
+            foreach (var call in new[] { "{}", "x", "{\"meeting\":\"AAAAAAAAAAAAAAAAAAAAAA==\",\"first\":true,\"key\":\"AAAA\",\"ends\":[\"x\",null],\"token\":\"00000000000000000000000000000000\"}" })
+                await Wire.SendAsync(stream, new Note { Kind = "say", Id = a.Me, Blob = Sealed(call, $"call {me} {a.Me}") });
+            await Wire.SendAsync(stream, new Note { Kind = "say", Id = a.Me, Blob = [1, 2, 3] });
+            if (card.Contains("나리")) await Until(() => a.Peers.Any(p => p.Name == "나리"), "the one good card");
+            else { await Task.Delay(150); Assert.Empty(a.Peers); }
+            await Wire.SendAsync(stream, new Note { Kind = "leave" });
+        }
+        await Until(() => a.Peers.Length == 0, "gone again");
+        Assert.Equal(RoomState.In, a.State);
+        var b = await EnterAsync(invite, "다온");
+        await Until(() => b.Peers is [{ State: PeerState.Direct }], "still works");
+
+        // No place for what comes: told, not crashed.
+        File.WriteAllText(Downloads("다온"), "a file where the folder should be");
+        await a.OfferAsync(a.Peers, [Make("x.bin", 10)]);
+        await Until(() => b.Transfers.Length == 1, "offer");
+        b.Accept(b.Transfers[0]);
+        await Until(() => a.Transfers[0].Over && b.Transfers[0].Over, "failed on both sides");
+        Assert.Equal((TransferState.Failed, TransferState.Failed), (a.Transfers[0].State, b.Transfers[0].State));
+    }
+
+    [Fact]
     public void Invites_are_read_as_people_type_them()
     {
-        var invite = Invite.New("  room.example.com ")!;
-        Assert.Matches("^room.example.com/[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$", invite.ToString());
-        Assert.Equal(invite.Secrets().Room, Invite.Parse($" {invite.ToString().ToLowerInvariant().Replace("-", "")}\n")!.Secrets().Room);
-        Assert.Equal(("1.2.3.4", 99, "0011AAAABBBB"), (Invite.Parse("1.2.3.4:99/oOiL-aaaa-bbbb")!.Host, Invite.Parse("1.2.3.4:99/oOiL-aaaa-bbbb")!.Port, Invite.Parse("1.2.3.4:99/oOiL-aaaa-bbbb")!.Code));
-        Assert.Equal("[fe80::1]:99", Invite.New("[fe80::1]:99")!.Address);
-        foreach (var bad in new[] { "", "abc", "host/123", "host/AAAA-BBBB-CCCC-DDDD", "ho st:x/AAAA-BBBB-CCCC", "/AAAA-BBBB-CCCC" }) Assert.Null(Invite.Parse(bad));
+        var invite = Fresh();
+        Assert.Matches("^kim@room.example.com/[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$", invite.ToString());
+        var typed = Invite.Parse($" {invite.ToString().Split('/')[0]}/{invite.Code.ToLowerInvariant()}\n")!;
+        Assert.Equal((invite.Secrets().Room, invite.Secrets().LoginLine()), (typed.Secrets().Room, typed.Secrets().LoginLine()));
+        var other = Invite.Parse("a@b@1.2.3.4:99/oOiL-aaaa-bbbb")!;
+        Assert.Equal(("a@b", "1.2.3.4", 99, "0011AAAABBBB"), (other.User, other.Host, other.Port, other.Code));
+        Assert.Equal("kim@[fe80::1]:99", Invite.New("kim", "fe80::1", 99).Address);
+        Assert.Equal("fe80::1", Invite.Parse("kim@[fe80::1]:99/AAAA-BBBB-CCCC")!.Host);
+        foreach (var bad in new[] { "", "abc", "host/AAAA-BBBB-CCCC", "k@host/123", "k@host/AAAA-BBBB-CCCC-DDDD", "@host/AAAA-BBBB-CCCC", "k@/AAAA-BBBB-CCCC" }) Assert.Null(Invite.Parse(bad));
     }
 
     [Fact]

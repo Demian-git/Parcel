@@ -54,7 +54,7 @@ sealed class Meeting : IDisposable
     /// <summary>A connection that came in by itself and named this meeting.</summary>
     public void Came(Socket socket, byte[] greeting) { if (!came.Writer.TryWrite((socket, greeting))) socket.Dispose(); }
 
-    public async Task<Tunnel?> MeetAsync(IEnumerable<IPEndPoint> ends, int port, Func<CancellationToken, Task<Socket?>> relay, bool straight, CancellationToken stop)
+    public async Task<Tunnel?> MeetAsync(IEnumerable<IPEndPoint> ends, int port, Func<CancellationToken, Task<Stream?>> relay, bool straight, CancellationToken stop)
     {
         using var over = CancellationTokenSource.CreateLinkedTokenSource(stop);
         over.CancelAfter(Patience + TimeSpan.FromSeconds(12));
@@ -64,7 +64,7 @@ sealed class Meeting : IDisposable
         List<Task> ways = [];
         if (straight)
         {
-            ways.Add(Guard(async () => { await foreach (var (socket, greeting) in came.Reader.ReadAllAsync(ct)) _ = Guard(() => TryAsync(socket, true, greeting)); }));
+            ways.Add(Guard(async () => { await foreach (var (socket, greeting) in came.Reader.ReadAllAsync(ct)) _ = Guard(() => TryAsync(new NetworkStream(socket, true), socket, greeting)); }));
             foreach (var end in ends)
             {
                 ways.Add(Guard(() => DialAsync(end, 0)));
@@ -74,7 +74,7 @@ sealed class Meeting : IDisposable
         ways.Add(Guard(async () =>
         {
             if (straight) await Task.Delay(Patience, ct);
-            if (await relay(ct) is { } socket) await TryAsync(socket, false, null);
+            if (await relay(ct) is { } stream) await TryAsync(stream, null, null);
         }));
         _ = Task.WhenAll(ways).ContinueWith(_ => won.TrySetResult(null), TaskScheduler.Default);
         using (ct.Register(() => won.TrySetResult(null)))
@@ -98,18 +98,19 @@ sealed class Meeting : IDisposable
                     await Task.Delay(300, ct);
                     continue;
                 }
-                await TryAsync(socket, true, null);
+                await TryAsync(new NetworkStream(socket, true), socket, null);
                 return;
             }
         }
 
-        async Task TryAsync(Socket socket, bool direct, byte[]? greeting)
+        // Without a socket it is the way through the server.
+        async Task TryAsync(Stream stream, Socket? socket, byte[]? greeting)
         {
-            socket.NoDelay = true;
+            if (socket is not null) socket.NoDelay = true;
             Tunnel? tunnel = null;
             try
             {
-                tunnel = await Tunnel.GreetAsync(socket, Id, secret, Lead, direct, greeting, ct);
+                tunnel = await Tunnel.GreetAsync(stream, socket, Id, secret, Lead, socket is not null, greeting, ct);
                 if (tunnel is null) return;
                 // Several may come about. One side chooses, and the other goes along.
                 if (Lead)
@@ -127,7 +128,7 @@ sealed class Meeting : IDisposable
             {
                 if (won.Task is { IsCompletedSuccessfully: true, Result: { } chosen } && chosen == tunnel) return;
                 tunnel?.Dispose();
-                socket.Dispose();
+                stream.Dispose();
             }
         }
 
