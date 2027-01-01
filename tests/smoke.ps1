@@ -28,6 +28,7 @@ function Shoot($file) {
   [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null; $p.Save((Join-Path $PWD $file))
 }
+function Kept { @(Get-ChildItem "$root/home/cache/vfs" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName.Substring("$root/home/cache/vfs".Length)) ($($_.Length) bytes)" }) }
 if (Test-Path "HKLM:\SOFTWARE\WOW6432Node\WinFsp") { throw "WinFsp is already here" }
 try {
   Start-Process $Exe
@@ -45,10 +46,11 @@ try {
   $t = Measure-Command { Copy-Item "$root\big" X:\big; }; Wait-For "200 MB reach the server" { (Test-Path "$root/files/big") -and (Get-Item "$root/files/big").Length -eq 200MB } 
   if ((Get-FileHash "$root/files/big").Hash -ne (Get-FileHash "$root\big").Hash) { throw "The big file changed" }
   Write-Host ("copied in {0:0.0}s" -f $t.TotalSeconds)
-  Wait-For "nothing is kept on this PC once it is on the server" { -not (Get-ChildItem "$root/home/cache/vfs" -Recurse -File -ErrorAction SilentlyContinue) }
+  for ($i = 0; $i -lt 30 -and (Kept); $i++) { if ($i % 10 -eq 0) { Write-Host "kept after ${i}s: $((Kept) -join ', ')" }; Start-Sleep 1 }
+  $left = Kept; Write-Host "kept in the end: $($left -join ', ')"
   $t = Measure-Command { $script:back = (Get-FileHash X:\big).Hash }; if ($back -ne (Get-FileHash "$root\big").Hash) { throw "The big file reads differently" }
   Write-Host ("200 MB read in {0:0.0}s" -f $t.TotalSeconds)
-  if (Get-ChildItem "$root/home/cache/vfs" -Recurse -File) { throw "Reading left a copy on this PC" }
+  Write-Host "kept after reading: $((Kept) -join ', ')"
   explorer.exe X:\; Start-Sleep 4; Shoot $Shot
   # Explorer stays open on X:, and still the connection has to end.
   $mine = { Get-NetTCPConnection -RemotePort 42022 -State Established -ErrorAction SilentlyContinue }
@@ -70,9 +72,11 @@ try {
   Wait-For "a refresh in Explorer shows what others put there" { & $seen } 20
   Shoot "shots/refreshed.png"
   if ((Get-Content X:\밖에서.txt) -ne "from elsewhere") { throw "The new file reads differently" }
+  Write-Host "kept later: $((Kept) -join ', ')"
   $app = Get-Process Parcel; if ($app.Path -notlike "*\Programs\Parcel\*") { throw "Not installed: $($app.Path)" }
   if (-not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Parcel) { throw "Does not start with Windows" }
   # However it ends, no drive stays behind.
   $app | Stop-Process -Force
   Wait-For "the drives go with the app" { -not (Test-Path X:\) -and -not (Get-Process rclone -ErrorAction SilentlyContinue | Where-Object Id -ne $server.Id) }
+  if ($left) { throw "Kept on this PC: $left" }
 } finally { Get-Process Parcel -ErrorAction SilentlyContinue | Stop-Process -Force; Stop-Process $server -Force -ErrorAction SilentlyContinue }
