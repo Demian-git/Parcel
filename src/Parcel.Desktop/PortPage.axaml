@@ -7,11 +7,15 @@
       <StackPanel Spacing="16">
         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
           <StackPanel Spacing="6">
-            <TextBlock Classes="label" Text="서버의 포트" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="label" Text="서버의 포트" VerticalAlignment="Center" />
+              <Button x:Name="Find" Grid.Column="1" Classes="link" Content="열린 포트 찾기" />
+            </Grid>
             <TextBox x:Name="Remote" MaxLength="5" AutomationProperties.Name="서버의 포트" />
           </StackPanel>
           <StackPanel Grid.Column="1" Spacing="6">
-            <TextBlock Classes="label" Text="이 PC의 포트" />
+            <!-- As high as the button beside it -->
+            <Panel Height="30"><TextBlock Classes="label" Text="이 PC의 포트" VerticalAlignment="Center" /></Panel>
             <TextBox x:Name="Local" MaxLength="5" PlaceholderText="서버와 같게" AutomationProperties.Name="이 PC의 포트" />
           </StackPanel>
         </Grid>
@@ -21,6 +25,12 @@
         </StackPanel>
         <TextBlock x:Name="Says" Classes="small wrap" />
       </StackPanel>
+    </Border>
+
+    <Border x:Name="FoundCard" Classes="card" IsVisible="False">
+      <Panel MaxHeight="240">
+        <ScrollViewer><StackPanel x:Name="Found" Margin="4" /></ScrollViewer>
+      </Panel>
     </Border>
 
     <Border x:Name="Problem" Classes="notice bad" IsVisible="False"><TextBlock x:Name="ProblemText" TextWrapping="Wrap" /></Border>

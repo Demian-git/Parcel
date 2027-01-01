@@ -75,6 +75,16 @@ public sealed class WindowTests : IAsyncDisposable
         Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         await Until(() => Get<StackPanel>("Folders").Children.Count == 5);
         Shot("4-folders");
+        if (SftpServer.HasOpenSsh)
+        {
+            Click(Get<Button>("Find"));
+            await Until(() => Get<StackPanel>("Folders").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+            Shot("4-given");
+            // Looking changes nothing that is chosen.
+            Assert.Equal(sftp.Remote, Get<TextBox>("Folder").Text);
+            Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+            await Until(() => Get<StackPanel>("Folders").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진"));
+        }
         Click((Button)Get<StackPanel>("Folders").Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진")));
         Assert.EndsWith("사진", Get<TextBox>("Folder").Text);
         // A folder with nothing but files must not look empty.
@@ -128,7 +138,17 @@ public sealed class WindowTests : IAsyncDisposable
         Click(Get<Button>("Save"));
         Assert.Equal("서버의 포트를 1부터 65535까지의 숫자로 입력하세요.", Get<TextBlock>("ProblemText").Text);
         // The SSH server's own port is taken on this PC.
-        Get<TextBox>("Remote").Text = sftp.Port.ToString();
+        if (SftpServer.HasOpenSsh)
+        {
+            File.WriteAllText(sftp.Allowed, $"permitopen=\"127.0.0.1:{sftp.Port}\" " + File.ReadAllText(sftp.Allowed));
+            Assert.Null((await drives.Check.ListAsync(server)).Trouble);
+            Click(Get<Button>("Find"));
+            await Until(() => Get<StackPanel>("Found").Children[0] is Button);
+            Shot("p1-found");
+            Click((Button)Get<StackPanel>("Found").Children[0]);
+            Assert.Equal(sftp.Port.ToString(), Get<TextBox>("Remote").Text);
+        }
+        else Get<TextBox>("Remote").Text = sftp.Port.ToString();
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Click(Get<Button>("Save"));
         Assert.Contains("다른 프로그램이 쓰고 있습니다", Get<TextBlock>("ProblemText").Text);

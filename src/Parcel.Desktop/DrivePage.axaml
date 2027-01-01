@@ -6,7 +6,10 @@
     <Border Classes="card">
       <StackPanel>
         <StackPanel Spacing="6" Margin="20,16,20,16">
-          <TextBlock Classes="label" Text="서버의 폴더" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="label" Text="서버의 폴더" VerticalAlignment="Center" />
+            <Button x:Name="Find" Grid.Column="1" Classes="link" Content="내게 허용된 폴더 찾기" />
+          </Grid>
           <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
             <TextBox x:Name="Folder" PlaceholderText="홈 폴더" Margin="0,0,4,0" AutomationProperties.Name="서버의 폴더" />
             <Button x:Name="Up" Grid.Column="1" Classes="icon" ToolTip.Tip="위 폴더" AutomationProperties.Name="위 폴더">

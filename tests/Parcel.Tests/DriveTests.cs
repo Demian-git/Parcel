@@ -345,6 +345,35 @@ public sealed class AwayTests : DriveTests
     }
 }
 
+public sealed class GivenTests : DriveTests
+{
+    [Theory, MemberData(nameof(Kinds))]
+    public async Task Folders_that_were_given_are_found(bool openSsh)
+    {
+        var sftp = Serve(openSsh);
+        var server = sftp.Server();
+        Assert.Null((await drives.Check.ListAsync(server)).Trouble);
+        var given = await GivenFolders.FindAsync(server);
+        // One that only speaks SFTP says so.
+        if (!openSsh) { Assert.Contains("허용하지 않습니다", given.Trouble?.Text); Assert.Empty(given.Folders); return; }
+        Assert.Null(given.Trouble);
+        Assert.True(given.Whole);
+        Assert.Contains(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), given.Folders);
+        Assert.Equal(given.Folders.Distinct(), given.Folders);
+        Assert.DoesNotContain(given.Folders, f => f == "/" || new[] { "/etc", "/usr", "/proc", "/sys", "/dev", "/run", "/tmp", "/var/log" }.Any(s => f == s || f.StartsWith(s + "/")));
+        // One disk alone, also with a name a shell would stumble over. Only the topmost, and only two levels.
+        var disk = Path.Combine(sftp.Files, "디스크 a'b $(x)");
+        Directory.CreateDirectory(Path.Combine(disk, "가족 사진", "2026"));
+        Directory.CreateDirectory(Path.Combine(disk, "b"));
+        File.WriteAllText(Path.Combine(disk, "글.txt"), "x");
+        given = await GivenFolders.FindAsync(server, disk);
+        Assert.Equal([Path.Combine(disk, "b"), Path.Combine(disk, "가족 사진")], given.Folders.Order(StringComparer.Ordinal));
+
+        server.KeyFile = KeyFiles.Create(Path.Combine(home, "strange"));
+        Assert.Equal(TroubleKind.KeyRefused, (await GivenFolders.FindAsync(server)).Trouble?.Kind);
+    }
+}
+
 public sealed class CheckTests : DriveTests
 {
     [Theory, MemberData(nameof(Kinds))]

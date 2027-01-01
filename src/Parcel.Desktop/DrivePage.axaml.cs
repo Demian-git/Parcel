@@ -34,6 +34,7 @@ public partial class DrivePage : Page
         Folder.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await ReadAsync(); } };
         HomeFolder.Click += async (_, _) => await GoAsync("");
         Root.Click += async (_, _) => await GoAsync("/");
+        Find.Click += async (_, _) => await FindAsync();
         Up.Click += async (_, _) => await GoAsync(Above(Path));
         Cancel.Click += (_, _) => window.GoHome();
         Save.Click += SaveAsync;
@@ -77,17 +78,63 @@ public partial class DrivePage : Page
         ListScroll.Offset = default;
         // A folder may hold thousands; the box above takes any path.
         const int most = 500;
-        foreach (var name in folders.Take(most))
-        {
-            var row = new Button { Classes = { "row" }, CornerRadius = new CornerRadius(6), Content = Line("IconFolder", name) };
-            row.Click += async (_, _) => await GoAsync(Below(path, name));
-            Folders.Children.Add(row);
-        }
+        foreach (var name in folders.Take(most)) Folders.Children.Add(Row("IconFolder", name, () => GoAsync(Below(path, name))));
         // Files cannot be chosen, but without them a folder that holds only files looks empty.
         foreach (var name in files.Take(most - Math.Min(most, folders.Count)))
             Folders.Children.Add(new Border { Padding = new Thickness(16, 6), MinHeight = 38, Opacity = 0.6, Child = Line("IconFile", name) });
         if (folders.Count + files.Count - Folders.Children.Count is > 0 and var more)
             Folders.Children.Add(new TextBlock { Classes = { "small" }, Margin = new Thickness(16, 8), Text = $"그 밖에 {more:N0}개" });
+    }
+
+    /// <summary>Shows the folders the user was given, wherever they are, in place of the list. Only when asked, as the server has to look for them.</summary>
+    async Task FindAsync()
+    {
+        await reading.CancelAsync();
+        reading = new CancellationTokenSource();
+        var ct = reading.Token;
+        Folders.Children.Clear();
+        ListScroll.Offset = default;
+        ListNote.Text = "찾는 중";
+        Given given;
+        try { given = await GivenFolders.FindAsync(server, ct: ct); }
+        catch (OperationCanceledException) { return; }
+        if (ct.IsCancellationRequested) return;
+        ListNote.Text = given.Trouble?.Text ?? (given.Folders.Count + given.Disks.Count == 0 ? "허용된 폴더를 찾지 못했습니다." : "");
+        foreach (var row in Found(given)) Folders.Children.Add(row);
+        if (given.Disks.Count == 0) return;
+        Folders.Children.Add(Say("아래 저장장치는 아직 보지 않았습니다. 고르면 그것만 찾아봅니다. 하드디스크가 멈춰 있었다면 켜지느라 10초 넘게 걸릴 수 있습니다."));
+        foreach (var disk in given.Disks)
+        {
+            Button row = null!;
+            row = Row("IconServer", disk, async () =>
+            {
+                row.IsEnabled = false;
+                row.Content = Line("IconServer", $"{disk} 찾는 중");
+                Given more;
+                try { more = await GivenFolders.FindAsync(server, disk, ct); }
+                catch (OperationCanceledException) { return; }
+                if (ct.IsCancellationRequested) return;
+                var at = Folders.Children.IndexOf(row);
+                Folders.Children.RemoveAt(at);
+                Folders.Children.InsertRange(at, more.Trouble is not null ? [Say($"{disk}: {more.Trouble.Text}")] : more.Folders.Count == 0 && more.Whole ? [Say($"{disk}: 허용된 폴더가 없습니다.")] : Found(more));
+            });
+            Folders.Children.Add(row);
+        }
+    }
+
+    IEnumerable<Control> Found(Given given)
+    {
+        foreach (var path in given.Folders.Take(500)) yield return Row("IconFolder", path, () => GoAsync(path));
+        if (!given.Whole) yield return Say("오래 걸려서 다 찾지 못했습니다.");
+    }
+
+    internal static TextBlock Say(string text) => new() { Classes = { "small", "wrap" }, Margin = new Thickness(16, 8), Text = text };
+
+    internal static Button Row(string icon, string name, Func<Task> does)
+    {
+        var row = new Button { Classes = { "row" }, CornerRadius = new CornerRadius(6), Content = Line(icon, name) };
+        row.Click += async (_, _) => await does();
+        return row;
     }
 
     static StackPanel Line(string icon, string name) => new()

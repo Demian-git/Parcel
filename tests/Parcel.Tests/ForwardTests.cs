@@ -186,6 +186,48 @@ public sealed class ForwardTests : DriveTests
     }
 
     [Fact(Skip = "Needs OpenSSH's server", SkipUnless = nameof(Possible))]
+    public async Task Ports_that_can_be_had_are_found()
+    {
+        var sshd = Serve(openSsh: true);
+        var server = sshd.Server();
+        Assert.Null((await drives.Check.ListAsync(server)).Trouble);
+        using var echo = new Echo();
+        using var closed = new Echo();
+        // The key lets through to one only. So nothing else that runs on this PC is touched either.
+        var line = File.ReadAllText(sshd.Allowed);
+        File.WriteAllText(sshd.Allowed, $"permitopen=\"127.0.0.1:{echo.Port}\" {line}");
+        var list = await OpenPorts.FindAsync(server);
+        Assert.Null(list.Trouble);
+        Assert.Equal(echo.Port, Assert.Single(list.Ports).Port);
+        Assert.Contains(closed.Port, list.Forbidden);
+        Assert.Contains(sshd.Port, list.Forbidden);
+        Assert.Equal(0, Links(sshd));
+
+        File.WriteAllText(sshd.Allowed, "restrict " + line);
+        list = await OpenPorts.FindAsync(server);
+        Assert.Empty(list.Ports);
+        Assert.Contains(echo.Port, list.Forbidden);
+
+        File.WriteAllText(sshd.Allowed, "command=\"echo no\" " + line);
+        Assert.Contains("허용하지 않습니다", (await OpenPorts.FindAsync(server)).Trouble?.Text);
+    }
+
+    [Fact]
+    public void Ports_are_read_as_the_kernel_writes_them()
+    {
+        var (ports, names) = OpenPorts.Read([
+            "  sl  local_address rem_address   st tx_queue rx_queue",
+            "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000", "   1: 00000000:0016 00000000:0000 0A 00000000:00000000",
+            "   2: 010011AC:1E5A 00000000:0000 0A 00000000:00000000", // only at another address
+            "   3: 0100007F:1F91 0100007F:0016 01 00000000:00000000", // a connection
+            "  10: 00000000000000000000000001000000:0277 00000000000000000000000000000000:0000 0A 0", "  11: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 0",
+            "LISTEN 0      4096       127.0.0.1:8080       0.0.0.0:*    users:((\"node\",pid=12,fd=3),(\"node\",pid=13,fd=3))",
+            "LISTEN 0      4096            [::]:80            [::]:*   "]);
+        Assert.Equal([22, 80, 631, 8080], ports);
+        Assert.Equal([new(8080, "node")], names);
+    }
+
+    [Fact(Skip = "Needs OpenSSH's server", SkipUnless = nameof(Possible))]
     public async Task A_server_that_forbids_ports_is_told()
     {
         var sshd = Serve(openSsh: true);

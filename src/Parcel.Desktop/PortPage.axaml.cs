@@ -10,6 +10,7 @@ public partial class PortPage : Page
     readonly MainWindow window;
     readonly Server server;
     readonly Forward? old;
+    readonly CancellationTokenSource gone = new();
 
     public PortPage(MainWindow window, Server server, Forward? old)
     {
@@ -21,6 +22,8 @@ public partial class PortPage : Page
         Remove.IsVisible = old is not null;
         Remote.TextChanged += (_, _) => Say();
         Local.TextChanged += (_, _) => Say();
+        Find.Click += FindAsync;
+        DetachedFromVisualTree += (_, _) => gone.Cancel();
         Cancel.Click += (_, _) => window.GoPorts();
         Save.Click += SaveAsync;
         // Nothing is lost that two numbers do not bring back, so it asks no second time.
@@ -49,6 +52,34 @@ public partial class PortPage : Page
         Says.Text = there > 0 && here > 0
             ? $"이 PC에서 localhost:{here}로 접속하면 서버의 {there}번 포트로 이어집니다."
             : "이 PC에서 localhost로 접속하면 SSH를 거쳐 서버의 포트로 이어집니다.";
+    }
+
+    /// <summary>Lists what can be had. Only when asked, as the server has to be tried for it.</summary>
+    async void FindAsync(object? sender, RoutedEventArgs e)
+    {
+        Find.IsEnabled = false;
+        FoundCard.IsVisible = true;
+        Found.Children.Clear();
+        Found.Children.Add(DrivePage.Say("찾는 중"));
+        PortList list;
+        try { list = await OpenPorts.FindAsync(server, gone.Token); }
+        catch (OperationCanceledException) { return; }
+        if (gone.IsCancellationRequested) return;
+        Find.IsEnabled = true;
+        Found.Children.Clear();
+        foreach (var port in list.Ports)
+        {
+            var there = server.Forwards.Any(f => f.Id != old?.Id && f.Remote == port.Port) ? "이미 추가함" : "";
+            Found.Children.Add(DrivePage.Row("IconPort", string.Join("  ·  ", new[] { port.Port.ToString(), port.Name, there }.Where(t => t.Length > 0)), () =>
+            {
+                Remote.Text = port.Port.ToString();
+                return Task.CompletedTask;
+            }));
+        }
+        if (list.Trouble is { } trouble) Found.Children.Add(DrivePage.Say(trouble.Text));
+        else if (list.Ports.Count + list.Forbidden.Count == 0) Found.Children.Add(DrivePage.Say("쓸 수 있는 포트를 찾지 못했습니다."));
+        else if (list.Ports.Count == 0) Found.Children.Add(DrivePage.Say("서버가 SSH 포트 전달을 막아 두었습니다. 서버의 sshd_config에서 AllowTcpForwarding을 확인하세요."));
+        else if (list.Forbidden.Count > 0) Found.Children.Add(DrivePage.Say($"서버가 SSH 전달을 막아 둔 포트 {list.Forbidden.Count}개는 뺐습니다."));
     }
 
     async void SaveAsync(object? sender, RoutedEventArgs e)
