@@ -52,6 +52,11 @@ public sealed class PartsTests : IDisposable
         var settings = new Settings { Servers = { new Server { Name = "집", Host = "h", Drives = { new Drive { Letter = "X", Folder = "/사진" } } } } };
         SettingsFile.Save(path, settings);
         Assert.Equal("/사진", SettingsFile.Load(path).Drives.Single().Drive.Folder);
+        // What 0.2.0 let users choose is left behind, and the servers stay.
+        File.WriteAllText(path, File.ReadAllText(path).Replace("{\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\"").Replace("{\r\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\""));
+        Assert.Contains("86400", File.ReadAllText(path));
+        Assert.Equal(60, SettingsFile.Load(path).ListSeconds);
+        Assert.Single(SettingsFile.Load(path).Drives);
         File.WriteAllText(path, "{ no");
         Assert.Empty(SettingsFile.Load(path).Servers);
         Assert.Equal("{ no", File.ReadAllText(path + ".broken"));

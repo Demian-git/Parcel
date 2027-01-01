@@ -15,27 +15,6 @@
           </Grid>
           <Border Classes="line" />
         </StackPanel>
-        <Grid ColumnDefinitions="*,120" ColumnSpacing="24" Margin="20,16">
-          <StackPanel Spacing="4">
-            <TextBlock Text="드라이브마다 이 PC에 남겨 둘 파일" />
-            <TextBlock Classes="small wrap" Text="한 번 읽은 파일을 다시 열 때 서버의 디스크를 깨우지 않습니다. 넘치면 오래된 것부터 지웁니다." />
-            <TextBlock x:Name="CacheNote" Classes="small wrap" />
-          </StackPanel>
-          <ComboBox x:Name="Cache" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="드라이브마다 남겨 둘 크기" />
-        </Grid>
-        <Border Classes="line" />
-        <Grid ColumnDefinitions="*,120" ColumnSpacing="24" Margin="20,16">
-          <StackPanel Spacing="4">
-            <TextBlock Text="폴더 목록을 다시 확인하는 간격" />
-            <TextBlock Classes="small wrap" Text="다른 기기에서 바꾼 파일이 이 안에 보입니다. 길수록 서버가 더 오래 쉽니다." />
-          </StackPanel>
-          <ComboBox x:Name="Listing" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="목록 확인 간격" />
-        </Grid>
-      </StackPanel>
-    </Border>
-
-    <Border Classes="card">
-      <StackPanel>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24" Margin="20,16">
           <StackPanel Spacing="4">
             <TextBlock x:Name="VersionText" />

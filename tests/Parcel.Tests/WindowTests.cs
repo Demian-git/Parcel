@@ -94,9 +94,6 @@ public sealed class WindowTests : IAsyncDisposable
 
         Click(window.FindControl<Button>("OpenSettings")!);
         Shot("6-settings");
-        Get<ComboBox>("Listing").IsDropDownOpen = true;
-        Shot("6-choices");
-        Get<ComboBox>("Listing").IsDropDownOpen = false;
         window.GoHome();
         Click(window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"{mount.Drive.Letter}: 드라이브 고치기"));
         Shot("7-edit");

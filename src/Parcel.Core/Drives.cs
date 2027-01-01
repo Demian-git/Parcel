@@ -122,14 +122,6 @@ public sealed class Drives : IAsyncDisposable
         return true;
     }
 
-    /// <summary>After the cache size or listing time changed: running drives take it up.</summary>
-    public async Task RestartAsync()
-    {
-        Save();
-        await StopAllAsync();
-        StartAll();
-    }
-
     /// <summary>X, Y, Z, W first, then the rest from the end. A to C stay for Windows.</summary>
     public IEnumerable<string> FreeLetters(Drive? own = null)
     {

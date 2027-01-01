@@ -12,7 +12,7 @@ namespace Parcel.Core;
 public enum DriveState { Off, Starting, Resting, Active, Waiting, Failed }
 
 /// <param name="Uploads">Files that are not on the server yet.</param>
-public sealed record DriveStatus(DriveState State, int Uploads = 0, long CacheBytes = 0, Trouble? Trouble = null);
+public sealed record DriveStatus(DriveState State, int Uploads = 0, Trouble? Trouble = null);
 
 /// <summary>
 /// One drive letter. It keeps an rclone running while the drive is on, and tries again when that ends or the server is away.
@@ -159,7 +159,8 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         [
             "mount", $"{Remote}:{drive.Folder}", Target, "--config", config,
             "--vfs-cache-mode", "full", "--cache-dir", places.Cache,
-            "--vfs-cache-max-size", settings.CacheGigabytes + "G", "--vfs-cache-max-age", "720h", "--vfs-cache-min-free-space", "2G",
+            // Files that were read stay here, the oldest go first. They make room before this PC's disk gets full.
+            "--vfs-cache-max-size", "10G", "--vfs-cache-max-age", "720h", "--vfs-cache-min-free-space", "5G",
             // Compare size and time only: the other way is a checksum of the whole file.
             "--vfs-fast-fingerprint",
             "--dir-cache-time", settings.ListSeconds + "s", "--poll-interval", "0",
@@ -208,7 +209,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             // A failed try to reach the server is worth telling until it works again.
             var trouble = !connected && last is { } l && DateTime.UtcNow - l.When < TimeSpan.FromMinutes(2) ? l.What : null;
             if (connected) last = null;
-            if (process == running) Set(new DriveStatus(connected ? DriveState.Active : DriveState.Resting, uploads, cache.GetProperty("bytesUsed").GetInt64(), trouble));
+            if (process == running) Set(new DriveStatus(connected ? DriveState.Active : DriveState.Resting, uploads, trouble));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { /* ending: the loop tells */ }
     }
