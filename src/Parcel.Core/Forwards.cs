@@ -264,10 +264,7 @@ public sealed class ForwardMount : IAsyncDisposable
             Set(new ForwardStatus(ForwardState.Active));
             await using var near = new NetworkStream(caller);
             using var broken = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            // Either side may say that it is done and still listen.
-            await Task.WhenAll(
-                OneWayAsync(near, far, far.WriteEof, broken),
-                OneWayAsync(far, near, () => caller.Shutdown(SocketShutdown.Send), broken));
+            await Task.WhenAll(UpAsync(near, far, broken), DownAsync(far, near, caller, broken));
         }
         catch (RefusedException e) { trouble = new Trouble(TroubleKind.KeyRefused, e.Message == SshDoor.NoRoom ? "서버가 이 키를 받아 주지 않았습니다. 서버 설정에서 사용자 이름과 비밀키를 확인하세요." : e.Message); }
         catch (InvalidOperationException e) { trouble = new Trouble(TroubleKind.KeyFile, e.Message); }
@@ -288,16 +285,34 @@ public sealed class ForwardMount : IAsyncDisposable
         Count(-1, trouble);
     }
 
-    static async Task OneWayAsync(Stream from, Stream to, Action done, CancellationTokenSource broken)
+    // Either side may say that it is done and still listen.
+
+    static async Task UpAsync(Stream near, SshLink.Wrapped far, CancellationTokenSource broken)
+    {
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            int n;
+            try { n = await near.ReadAsync(buffer, broken.Token); }
+            catch (Exception e) when (Broke(e)) { await broken.CancelAsync(); return; }
+            // The server may have hung up already. What it said before that still has to come down.
+            try { if (n > 0) await far.WriteAsync(buffer.AsMemory(0, n), broken.Token); else { far.WriteEof(); return; } }
+            catch (Exception e) when (Broke(e)) { return; }
+        }
+    }
+
+    static async Task DownAsync(Stream far, Stream near, Socket caller, CancellationTokenSource broken)
     {
         try
         {
             var buffer = new byte[64 * 1024];
-            while (await from.ReadAsync(buffer, broken.Token) is > 0 and var n) await to.WriteAsync(buffer.AsMemory(0, n), broken.Token);
-            done();
+            while (await far.ReadAsync(buffer, broken.Token) is > 0 and var n) await near.WriteAsync(buffer.AsMemory(0, n), broken.Token);
+            caller.Shutdown(SocketShutdown.Send);
         }
-        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { await broken.CancelAsync(); }
+        catch (Exception e) when (Broke(e)) { await broken.CancelAsync(); }
     }
+
+    static bool Broke(Exception e) => e is IOException or SocketException or ObjectDisposedException or OperationCanceledException;
 
     void Count(int more, Trouble? trouble = null)
     {

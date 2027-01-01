@@ -15,9 +15,9 @@ public sealed class ForwardTests : DriveTests
     /// <summary>A program on the server: says back what it hears, and "bye" when the other side is done.</summary>
     sealed class Echo : IDisposable
     {
-        readonly TcpListener door = new(IPAddress.Loopback, 0);
+        readonly TcpListener door;
         public int Port => ((IPEndPoint)door.LocalEndpoint).Port;
-        public Echo() { door.Start(); _ = RunAsync(); }
+        public Echo(IPAddress? at = null) { door = new TcpListener(at ?? IPAddress.Loopback, 0); door.Start(); _ = RunAsync(); }
         async Task RunAsync()
         {
             try { while (true) _ = TalkAsync(await door.AcceptTcpClientAsync()); } catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
@@ -81,6 +81,26 @@ public sealed class ForwardTests : DriveTests
         for (var i = 0; i < big.Length; i++) Assert.True(back[i].AsSpan(0, big[i].Length).SequenceEqual(big[i]) && back[i].Length == big[i].Length + 3);
         Assert.Equal(1, Links(sshd));
         await Is(mount, s => s == new ForwardStatus(ForwardState.Ready));
+
+        if (Socket.OSSupportsIPv6)
+        {
+            using var newer = new Echo(IPAddress.IPv6Loopback);
+            var six = new Forward { Remote = newer.Port, Local = Free() };
+            await drives.PutAsync(server, six);
+            await Is(drives[six], s => s.State == ForwardState.Ready);
+            Assert.Equal(3, (await SayAsync(six.Local, [])).Length);
+            await drives.RemoveAsync(server, six);
+        }
+
+        // A program that answers and hangs up before it was asked: all it said arrives, also where nobody listens to it any more.
+        var hasty = new TcpListener(IPAddress.Loopback, 0);
+        hasty.Start();
+        _ = Task.Run(async () => { while (true) { using var guest = await hasty.AcceptTcpClientAsync(); await guest.GetStream().WriteAsync(big[0]); } });
+        var second = new Forward { Remote = ((IPEndPoint)hasty.LocalEndpoint).Port, Local = Free() };
+        await drives.PutAsync(server, second);
+        await Is(drives[second], s => s.State == ForwardState.Ready);
+        for (var i = 0; i < 5; i++) Assert.Equal(big[0], await SayAsync(second.Local, []));
+        await drives.RemoveAsync(server, second);
 
         // One that is open is in use, however quiet. Afterwards it ends, and the next one brings it back.
         using (var quiet = new TcpClient("127.0.0.1", mount.Forward.Local))

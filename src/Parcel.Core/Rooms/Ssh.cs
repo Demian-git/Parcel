@@ -163,9 +163,16 @@ sealed class SshLink : IDisposable
     /// <summary>What listens on the server at localhost.</summary>
     public async Task<PortStream> OpenPortAsync(int port, CancellationToken ct)
     {
-        try { return new PortStream(await client.OpenTcpConnectionAsync("localhost", port, ct)); }
-        catch (SshChannelException e) when (Alive) { throw new PortException(e.Message, e.Message.Contains("prohibited", StringComparison.OrdinalIgnoreCase)); }
-        catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
+        // By number, as names mislead: for localhost the SSH server of Windows tries only IPv6, and many a Linux knows only IPv4.
+        // A server may allow certain ports only, and then it goes by the name.
+        try { return await At("127.0.0.1"); } catch (PortException e) { return await At(e.Forbidden ? "localhost" : "::1"); }
+
+        async Task<PortStream> At(string host)
+        {
+            try { return new PortStream(await client.OpenTcpConnectionAsync(host, port, ct)); }
+            catch (SshChannelException e) when (Alive) { throw new PortException(e.Message, e.Message.Contains("prohibited", StringComparison.OrdinalIgnoreCase)); }
+            catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
+        }
     }
 
     public async Task<(int Code, string Out, string Errors)> AskAsync(string command, byte[]? input, CancellationToken ct)
