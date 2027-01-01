@@ -19,6 +19,7 @@ New-Item -ItemType Directory -Force "$root/home/cache/vfs/parcel-d1", "$root/hom
 Set-Content "$root/home/cache/vfs/parcel-d1/old.bin" "old"; Set-Content "$root/home/cache/vfsMeta/parcel-d1/old.bin" '{"Size":3,"Dirty":false}'
 function Wait-For($what, [scriptblock]$test, $seconds = 60) {
   for ($i = 0; $i -lt $seconds * 5; $i++) { if (& $test) { Write-Host "ok: $what"; return }; Start-Sleep -Milliseconds 200 }
+  Write-Host "On this PC: $((Kept) -join ', ')"
   Get-Process | Where-Object Name -match 'parcel|rclone' | Format-Table Id, Name, Path | Out-Host; net use | Out-Host
   throw "Not in time: $what"
 }
@@ -41,16 +42,16 @@ try {
   Wait-For "a new file reaches the server" { (Test-Path "$root/files/안쪽/새글.txt") -and (Get-Content "$root/files/안쪽/새글.txt") -eq "from windows" }
   # A program on the drive must start, and a big file must come back the same.
   Copy-Item C:\Windows\System32\where.exe X:\where.exe
-  & X:\where.exe cmd.exe | Out-Host; if ($LASTEXITCODE) { throw "A program on the drive did not start" }
   $big = New-Object byte[] 200MB; [Random]::new(1).NextBytes($big); [IO.File]::WriteAllBytes("$root\big", $big)
   $t = Measure-Command { Copy-Item "$root\big" X:\big; }; Wait-For "200 MB reach the server" { (Test-Path "$root/files/big") -and (Get-Item "$root/files/big").Length -eq 200MB } 
   if ((Get-FileHash "$root/files/big").Hash -ne (Get-FileHash "$root\big").Hash) { throw "The big file changed" }
   Write-Host ("copied in {0:0.0}s" -f $t.TotalSeconds)
-  for ($i = 0; $i -lt 30 -and (Kept); $i++) { if ($i % 10 -eq 0) { Write-Host "kept after ${i}s: $((Kept) -join ', ')" }; Start-Sleep 1 }
-  $left = Kept; Write-Host "kept in the end: $($left -join ', ')"
+  Wait-For "nothing is kept on this PC once it is on the server" { -not (Kept) }
+  # Started only now: Windows holds on to a program that was started before its upload, and its copy stays until the drive is turned off.
+  & X:\where.exe cmd.exe | Out-Host; if ($LASTEXITCODE) { throw "A program on the drive did not start" }
   $t = Measure-Command { $script:back = (Get-FileHash X:\big).Hash }; if ($back -ne (Get-FileHash "$root\big").Hash) { throw "The big file reads differently" }
   Write-Host ("200 MB read in {0:0.0}s" -f $t.TotalSeconds)
-  Write-Host "kept after reading: $((Kept) -join ', ')"
+  if (Kept) { throw "Reading left a copy on this PC: $(Kept)" }
   explorer.exe X:\; Start-Sleep 4; Shoot $Shot
   # Explorer stays open on X:, and still the connection has to end.
   $mine = { Get-NetTCPConnection -RemotePort 42022 -State Established -ErrorAction SilentlyContinue }
@@ -72,11 +73,10 @@ try {
   Wait-For "a refresh in Explorer shows what others put there" { & $seen } 20
   Shoot "shots/refreshed.png"
   if ((Get-Content X:\밖에서.txt) -ne "from elsewhere") { throw "The new file reads differently" }
-  Write-Host "kept later: $((Kept) -join ', ')"
+  if (Kept) { throw "Kept on this PC: $(Kept)" }
   $app = Get-Process Parcel; if ($app.Path -notlike "*\Programs\Parcel\*") { throw "Not installed: $($app.Path)" }
   if (-not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Parcel) { throw "Does not start with Windows" }
   # However it ends, no drive stays behind.
   $app | Stop-Process -Force
   Wait-For "the drives go with the app" { -not (Test-Path X:\) -and -not (Get-Process rclone -ErrorAction SilentlyContinue | Where-Object Id -ne $server.Id) }
-  if ($left) { throw "Kept on this PC: $left" }
 } finally { Get-Process Parcel -ErrorAction SilentlyContinue | Stop-Process -Force; Stop-Process $server -Force -ErrorAction SilentlyContinue }
