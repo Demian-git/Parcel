@@ -176,8 +176,9 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             "--vfs-fast-fingerprint",
             // Opening a folder asks for it many times within a moment. Later than that, as with F5 in Explorer, the server is asked again.
             "--dir-cache-time", "5s", "--poll-interval", "0",
-            // A connection that died while the PC slept is given up after this. Longer than a stopped disk takes to start.
-            "--timeout", "30s", "--contimeout", "15s",
+            // rclone also hangs up on a connection that is only quiet for this long, so it is more than the rest.
+            // One that died while the PC slept is given up by Windows before that, when it gets no answer.
+            "--timeout", $"{settings.Rest + 30}s", "--contimeout", "15s",
             "--rc", "--rc-addr", $"127.0.0.1:{port}",
         ];
         if (OperatingSystem.IsWindows())
@@ -229,7 +230,8 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
     /// <summary>Until the drive ends, or nobody used it for so long that it is to be turned off.</summary>
     async Task WatchAsync(Process running, CancellationToken ct)
     {
-        var used = Environment.TickCount64;
+        // When somebody used it last, as far as it shows: the connection is there from the first use until a rest after the last.
+        var (used, began, was) = (Environment.TickCount64, Environment.TickCount64, false);
         while (!running.HasExited)
         {
             await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(settings.Rest / 6.0, 0.5, 10)), ct);
@@ -237,11 +239,17 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             {
                 using var stats = await CallAsync("vfs/stats");
                 // A file that is open for changes, or not on the server yet, is in use, also while nothing moves.
-                if (Sockets.Connected(running.Id, server.Port) || stats.RootElement.GetProperty("diskCache").GetProperty("files").GetInt32() > 0) used = Environment.TickCount64;
+                var (now, rest) = (Environment.TickCount64, settings.Rest * 1000L);
+                var connected = Sockets.Connected(running.Id, server.Port);
+                if (connected && !was) began = now;
+                if (connected || stats.RootElement.GetProperty("diskCache").GetProperty("files").GetInt32() > 0) used = now;
+                // One that was there for much less was cut off by something else, and tells nothing about a rest. Seen only
+                // now and then, a whole rest looks up to a third shorter.
+                else if (was && used - began >= rest * 6 / 10) used -= rest;
+                was = connected;
             }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { continue; }
-            // The connection was there for a rest after the last use.
-            if (settings.LimitOf(drive) is var limit and > 0 && Environment.TickCount64 - used >= (limit - settings.Rest) * 1000L)
+            if (settings.LimitOf(drive) is var limit and > 0 && Environment.TickCount64 - used >= limit * 1000L)
             {
                 _ = Task.Run(() => Unused?.Invoke(), CancellationToken.None);
                 return;

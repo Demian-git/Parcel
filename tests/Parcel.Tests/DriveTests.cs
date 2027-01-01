@@ -149,13 +149,52 @@ public sealed class TrayTests : DriveTests
             open.Write(" and half"u8);
         }
         var watch = Stopwatch.StartNew();
-        for (; mount.Drive.On || mount.Status.State != DriveState.Off; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 25, "It stays on.");
-        Assert.InRange(watch.Elapsed.TotalSeconds, 8, 20);
+        for (; mount.Drive.On || mount.Status.State != DriveState.Off; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 30, "It stays on.");
+        Assert.InRange(watch.Elapsed.TotalSeconds, 8, 25);
         Assert.Equal("half and half", File.ReadAllText(Path.Combine(sftp.Files, "b.txt")));
         Assert.False(File.Exists(path + "a.txt"));
         Assert.False(SettingsFile.Load(places.Settings).Drives.Single().Drive.On);
 
         async Task Up() { for (var i = 0; mount.Status.State is not (DriveState.Active or DriveState.Resting); i++) { Assert.True(i < 300, mount.Status.ToString()); await Task.Delay(100); } }
+    }
+}
+
+public sealed class QuietTests : DriveTests
+{
+    [Fact]
+    public async Task A_quiet_connection_stays_for_the_whole_rest()
+    {
+        drives.Settings.RestSeconds = 42;
+        var (mount, path) = await MountAsync(Serve(SftpServer.HasOpenSsh));
+        Assert.Empty(Directory.GetFiles(path));
+        for (var watch = Stopwatch.StartNew(); watch.Elapsed.TotalSeconds < 38; await Task.Delay(500))
+        {
+            await mount.RefreshAsync();
+            Assert.True(mount.Status.State == DriveState.Active, $"{mount.Status} after {watch.Elapsed.TotalSeconds:0} s");
+        }
+        await Until(() => mount.Status.State == DriveState.Resting, mount, 15);
+    }
+}
+
+public sealed class CutTests : DriveTests
+{
+    [Fact]
+    public async Task A_connection_that_is_cut_off_turns_nothing_off_early()
+    {
+        (drives.Settings.RestSeconds, drives.Settings.IdleSeconds) = (15, 20);
+        var sftp = Serve(SftpServer.HasOpenSsh);
+        var (mount, _) = await MountAsync(sftp);
+        var watch = Stopwatch.StartNew();
+        sftp.Stop();
+        sftp.Again();
+        for (; mount.Drive.On; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 35, "It stays on.");
+        Assert.True(watch.Elapsed.TotalSeconds > 17, $"Off after {watch.Elapsed.TotalSeconds:0} s");
+
+        // Used once, and the connection rests by itself: the time counts from the use and not from the rest.
+        await drives.SwitchAsync(mount.Drive, true);
+        await Until(() => mount.Status.State is DriveState.Active or DriveState.Resting, mount);
+        for (watch.Restart(); mount.Drive.On; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 30, "It stays on.");
+        Assert.InRange(watch.Elapsed.TotalSeconds, 17, 27);
     }
 }
 

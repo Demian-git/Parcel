@@ -56,9 +56,9 @@ public abstract class RoomTests : IAsyncDisposable
         return room;
     }
 
-    protected static async Task Until(Func<bool> done, string what, int seconds = 30)
+    protected static async Task Until(Func<bool> done, string what, int seconds = 30, int pause = 20)
     {
-        for (var watch = Stopwatch.StartNew(); !done(); await Task.Delay(20)) if (watch.Elapsed.TotalSeconds > seconds) Assert.Fail("Not in time: " + what);
+        for (var watch = Stopwatch.StartNew(); !done(); await Task.Delay(pause)) if (watch.Elapsed.TotalSeconds > seconds) Assert.Fail("Not in time: " + what);
     }
 
     protected string Make(string path, int size)
@@ -149,7 +149,7 @@ public sealed class RelayRoomTests : RoomTests
         await Until(() => b.Transfers.Length == 1, "offer");
         Assert.Equal("큰 파일.bin 외 1개", b.Transfers[0].Name);
         b.Accept(b.Transfers[0]);
-        await Until(() => b.Transfers[0].Done > 5_000_000, "under way");
+        await Until(() => b.Transfers[0].Done > 5_000_000, "under way", pause: 0);
         // The server dies in the middle and comes back with nothing in its memory.
         await server.DisposeAsync();
         var first = server.Relayed;
@@ -188,7 +188,7 @@ public sealed class ShelfRoomTests : RoomTests
         File.WriteAllText(small, "아주 비밀스러운 글");
         await a.LeaveAsync([Path.Combine(home, "from", "앨범")], TimeSpan.FromHours(1));
         // The server breaks off in the middle of the upload.
-        await Until(() => a.Transfers[0].Done > 5_000_000, "under way");
+        await Until(() => a.Transfers[0].Done > 5_000_000, "under way", pause: 0);
         await server.DisposeAsync();
         Assert.Empty(b.Shelf);
         Serve();
@@ -214,7 +214,7 @@ public sealed class ShelfRoomTests : RoomTests
         var late = await EnterAsync(invite, "다온");
         await Until(() => late.Shelf.Length == 1, "still there");
         late.Fetch(late.Shelf[0]);
-        await Until(() => late.Transfers[0].Done > 5_000_000, "under way");
+        await Until(() => late.Transfers[0].Done > 5_000_000, "under way", pause: 0);
         await server.DisposeAsync();
         Serve();
         await Until(() => late.Transfers[0].Over, "downloaded", 60);
@@ -244,7 +244,12 @@ public sealed class DoorRoomTests : RoomTests
     {
         using var silent = new TcpListener(IPAddress.Loopback, 0);
         silent.Start();
-        _ = Task.Run(async () => { using var c = await silent.AcceptTcpClientAsync(); await c.GetStream().WriteAsync("SSH-2.0-OpenSSH_9.9\r\n"u8.ToArray()); try { await c.GetStream().CopyToAsync(Stream.Null); } catch (IOException) { } });
+        // For everybody who comes: a test beside this one may knock at a wrong port.
+        _ = Task.Run(async () => { try { while (true) _ = GreetAsync(await silent.AcceptTcpClientAsync()); } catch (Exception e) when (e is SocketException or ObjectDisposedException) { } });
+        static async Task GreetAsync(TcpClient guest)
+        {
+            using (guest) try { await guest.GetStream().WriteAsync("SSH-2.0-OpenSSH_9.9\r\n"u8.ToArray()); await guest.GetStream().CopyToAsync(Stream.Null); } catch (IOException) { }
+        }
         var wrong = new TestDoor(((IPEndPoint)silent.LocalEndpoint).Port) { Room = "x" };
         Assert.Contains("방이 열리지 않습니다", (await Assert.ThrowsAsync<InvalidOperationException>(() => Room.EnterAsync(Fresh(), "누구", Downloads("누구"), door: wrong))).Message);
 
