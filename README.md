@@ -1,9 +1,10 @@
 # Parcel
 
-파일을 나누는 두 가지 방법을 한 Windows 앱에 담았습니다.
+SSH로 들어갈 수 있는 서버 하나로 파일을 나누는 Windows 앱입니다.
 
 - **드라이브**: SFTP 서버의 폴더를 X:, Y:, Z:, W: 같은 드라이브로 씁니다.
 - **방**: 초대받은 사람끼리 PC에서 PC로 파일을 바로 보내거나, 정한 시간 동안 방에 올려 둡니다.
+- **포트**: 서버의 포트를 이 PC의 `localhost`로 씁니다.
 
 ## 드라이브
 
@@ -11,9 +12,19 @@
 
 - **어떤 서버든**: SSH(SFTP)로 들어갈 수 있으면 됩니다. 서버에 설치할 것은 없습니다.
 - **비밀키로만**: OpenSSH 키를 쓰거나 앱에서 새로 만듭니다. 처음 만난 서버의 지문을 기억하고, 달라지면 연결하지 않습니다.
-- **안 쓰면 쉽니다**: 20초 동안 읽고 쓰지 않으면 연결을 닫고, 폴더나 파일을 열면 저절로 다시 잇습니다. 탐색기 창을 열어 두기만 하면 서버를 깨우지 않습니다.
+- **안 쓰면 쉽니다**: 30분 동안 읽고 쓰지 않으면 연결을 끊고, 폴더나 파일을 열면 저절로 다시 잇습니다. 시간은 설정에서 20초부터 3시간까지 고르거나 끊지 않게 할 수 있습니다. 탐색기 창을 열어 두기만 하면 서버를 깨우지 않습니다.
 - **PC에 남기지 않습니다**: 파일은 열 때마다 서버에서 바로 읽습니다.
 - **끊겨도 잃지 않습니다**: 저장한 파일은 서버에 다 올라갈 때까지만 이 PC에 두고, 올라가면 지웁니다. 올리는 중에 꺼지면 다음에 켤 때 이어서 올립니다.
+
+## 포트
+
+서버에서 도는 웹 페이지나 데이터베이스를 이 PC의 것처럼 씁니다. 드라이브 화면에서 **포트 추가**를 누르고 서버의 포트를 넣으면, `localhost:8096`처럼 접속할 수 있습니다.
+
+- 서버가 밖에 열어 두지 않은 포트도 됩니다. SSH를 거쳐 서버 안에서 접속합니다.
+- 이 PC의 같은 번호를 다른 프로그램이 쓰고 있으면 다른 번호를 고를 수 있습니다.
+- 이 PC에서만 열립니다. 같은 네트워크의 다른 기기는 들어올 수 없습니다.
+- 누가 접속할 때 서버와 연결하고, 드라이브와 같은 시간 동안 이용이 없으면 끊습니다. 열려 있는 접속이 있는 동안은 끊지 않습니다.
+- TCP만 됩니다.
 
 ## 방
 
@@ -73,6 +84,6 @@ dotnet test tests/Parcel.Tests  # 진짜 SFTP 서버와 드라이브로 검사 (
 | `src/Parcel.Core` | 드라이브, 방, 설정, 업데이트. 화면을 모릅니다 |
 | `src/Parcel.Server` | 앱이 리눅스 서버에 두는 방 서버 `parcel-room` |
 | `src/Parcel.Desktop` | Windows 앱 (Avalonia, Chalk 디자인) |
-| `tests/smoke.ps1` | 완성된 exe를 실제 Windows에서 써 보는 검사 (GitHub Actions) |
+| `tests/smoke.ps1`, `tests/ports.ps1` | 완성된 exe를 실제 Windows에서 써 보는 검사 (GitHub Actions) |
 
-[rclone](https://rclone.org)이 SFTP와 캐시를, [WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos](https://github.com/winfsp/winfsp)가 드라이브를, [Tmds.Ssh](https://github.com/tmds/Tmds.Ssh)가 방의 SSH를 맡습니다. [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt)
+[rclone](https://rclone.org)이 SFTP와 캐시를, [WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos](https://github.com/winfsp/winfsp)가 드라이브를, [Tmds.Ssh](https://github.com/tmds/Tmds.Ssh)가 방과 포트의 SSH를 맡습니다. [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt)

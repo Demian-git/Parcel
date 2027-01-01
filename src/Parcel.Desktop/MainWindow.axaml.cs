@@ -104,7 +104,7 @@ public partial class MainWindow : Window
             }
         }
         foreach (var link in ServerLinks.Children) link.Classes.Set("on", page?.About is { } about && about.Id.Equals(link.Tag));
-        OpenHome.Classes.Set("on", page is HomePage or DrivePage);
+        OpenHome.Classes.Set("on", page is HomePage or DrivePage or PortPage);
         OpenRoom.Classes.Set("on", page is RoomPage);
         var asked = Rooms.Room?.Transfers.Count(t => t is { Outgoing: false, State: TransferState.Offered }) ?? 0;
         if (asked != shown) Link(OpenRoom, "IconRoom", (shown = asked) > 0 ? $"방 ({asked})" : "방");

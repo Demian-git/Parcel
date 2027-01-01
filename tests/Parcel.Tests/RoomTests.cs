@@ -244,7 +244,7 @@ public sealed class DoorRoomTests : RoomTests
     {
         using var silent = new TcpListener(IPAddress.Loopback, 0);
         silent.Start();
-        _ = Task.Run(async () => { using var c = await silent.AcceptTcpClientAsync(); await c.GetStream().WriteAsync("SSH-2.0-OpenSSH_9.9\r\n"u8.ToArray()); await Task.Delay(1000); });
+        _ = Task.Run(async () => { using var c = await silent.AcceptTcpClientAsync(); await c.GetStream().WriteAsync("SSH-2.0-OpenSSH_9.9\r\n"u8.ToArray()); try { await c.GetStream().CopyToAsync(Stream.Null); } catch (IOException) { } });
         var wrong = new TestDoor(((IPEndPoint)silent.LocalEndpoint).Port) { Room = "x" };
         Assert.Contains("방이 열리지 않습니다", (await Assert.ThrowsAsync<InvalidOperationException>(() => Room.EnterAsync(Fresh(), "누구", Downloads("누구"), door: wrong))).Message);
 

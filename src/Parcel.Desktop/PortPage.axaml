@@ -1,0 +1,36 @@
+<local:Page xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Parcel.Desktop"
+            x:Class="Parcel.Desktop.PortPage">
+  <!-- As wide as is good to read, and in line with the title -->
+  <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="656" /></Grid.ColumnDefinitions>
+  <StackPanel Spacing="16">
+    <Border Classes="card" Padding="20,16,20,20">
+      <StackPanel Spacing="16">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="label" Text="서버의 포트" />
+            <TextBox x:Name="Remote" MaxLength="5" AutomationProperties.Name="서버의 포트" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6">
+            <TextBlock Classes="label" Text="이 PC의 포트" />
+            <TextBox x:Name="Local" MaxLength="5" PlaceholderText="서버와 같게" AutomationProperties.Name="이 PC의 포트" />
+          </StackPanel>
+        </Grid>
+        <StackPanel Spacing="6">
+          <TextBlock Classes="label" Text="이름 (선택)" />
+          <TextBox x:Name="PortName" MaxLength="40" AutomationProperties.Name="이름" />
+        </StackPanel>
+        <TextBlock x:Name="Says" Classes="small wrap" />
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="Problem" Classes="notice bad" IsVisible="False"><TextBlock x:Name="ProblemText" TextWrapping="Wrap" /></Border>
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button x:Name="Remove" Classes="danger" Content="포트 지우기" IsVisible="False" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="Cancel" Content="취소" />
+        <Button x:Name="Save" Classes="primary" />
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+  </Grid>
+</local:Page>

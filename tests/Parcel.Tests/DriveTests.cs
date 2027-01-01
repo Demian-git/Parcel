@@ -19,7 +19,7 @@ public abstract class DriveTests : IAsyncDisposable
     protected DriveTests()
     {
         places = new Places(home);
-        drives = new Drives(SftpServer.Rclone, places);
+        drives = new Drives(SftpServer.Rclone, places) { Settings = { IdleSeconds = SftpServer.Idle } };
     }
 
     public static TheoryData<bool> Kinds => SftpServer.HasOpenSsh ? [true, false] : [false];
@@ -142,7 +142,7 @@ public sealed class RestTests : DriveTests
         var watch = Stopwatch.StartNew();
         while (mount.Status.State != DriveState.Resting)
         {
-            Assert.True(watch.Elapsed < SftpServer.Rclone.IdleTimeout * 3, "The connection stays open.");
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(SftpServer.Idle * 3), "The connection stays open.");
             await Task.Delay(500);
             await mount.RefreshAsync();
         }

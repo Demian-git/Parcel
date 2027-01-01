@@ -20,7 +20,7 @@ jobs:
   drives:
     strategy:
       fail-fast: false
-      matrix: { part: [tests, app, update] }
+      matrix: { part: [tests, app, update, ports] }
     name: ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -42,11 +42,14 @@ jobs:
       - if: matrix.part == 'tests'
         run: dotnet test tests/Parcel.Tests --logger "console;verbosity=normal"
         env: { PARCEL_SHOTS: "${{ github.workspace }}/shots" }
-      - if: matrix.part == 'app'
+      - if: matrix.part == 'app' || matrix.part == 'ports'
         run: dotnet publish src/Parcel.Desktop -c Release -r win-x64 -o dist
       - if: matrix.part == 'app'
         run: ./tests/smoke.ps1
         shell: pwsh
+      - if: matrix.part == 'ports'
+        run: ./tests/ports.ps1
+        shell: pwsh
       - uses: actions/upload-artifact@v5
-        if: always() && matrix.part != 'update'
+        if: always() && (matrix.part == 'tests' || matrix.part == 'app')
         with: { name: "shots-${{ matrix.part }}", path: shots }

@@ -55,6 +55,9 @@ public sealed class SshDoor(Invite invite, Invite.Parts parts) : IDoor
 /// <summary>A key that is not in a file the library can read.</summary>
 sealed class MadeKey(Func<AsymmetricAlgorithm> make, string name) : PrivateKeyCredential(_ => ValueTask.FromResult(make() switch { ECDsa ec => new Key(ec), var other => new Key((RSA)other) }), name);
 
+/// <summary>The server answered, and did not open the port asked for.</summary>
+sealed class PortException(string message, bool forbidden) : IOException(message) { public bool Forbidden => forbidden; }
+
 /// <summary>An SSH connection over a socket of ours, so that its port on this PC can be chosen.</summary>
 sealed class SshLink : IDisposable
 {
@@ -63,8 +66,9 @@ sealed class SshLink : IDisposable
 
     SshLink(Socket socket, SshClient client) => (this.socket, this.client) = (socket, client);
 
+    /// <param name="keep">It may lie unused for long: ask now and then whether the server is still there.</param>
     /// <param name="hostKeys">What the server has to show, as Parcel keeps it. Null: anything.</param>
-    public static async Task<SshLink> OpenAsync(string host, int hostPort, string user, Credential key, string? hostKeys, int port, CancellationToken ct)
+    public static async Task<SshLink> OpenAsync(string host, int hostPort, string user, Credential key, string? hostKeys, int port, CancellationToken ct, bool keep = false)
     {
         var socket = await DialAsync(host, hostPort, port, ct);
         // The library dials by itself. It is given this PC's own address, and its bytes go on through our socket.
@@ -75,6 +79,7 @@ sealed class SshLink : IDisposable
         {
             HostName = "127.0.0.1", Port = ((IPEndPoint)inside.LocalEndpoint).Port, UserName = user, Credentials = [key], ConnectTimeout = TimeSpan.FromSeconds(15),
             UserKnownHostsFilePaths = [], GlobalKnownHostsFilePaths = [], UpdateKnownHostsFileAfterAuthentication = false, NonInteractive = true, AutoReconnect = false,
+            KeepAliveInterval = keep ? TimeSpan.FromSeconds(15) : TimeSpan.Zero, KeepAliveCountMax = 3,
             HostAuthentication = (context, _) =>
             {
                 var shown = context.ConnectionInfo.ServerKey.Key.ToString().Split(' ');
@@ -153,6 +158,16 @@ sealed class SshLink : IDisposable
         catch (SshException e) { throw new IOException(e.Message, e); }
     }
 
+    public bool Alive => !client.Disconnected.IsCancellationRequested;
+
+    /// <summary>What listens on the server at localhost.</summary>
+    public async Task<PortStream> OpenPortAsync(int port, CancellationToken ct)
+    {
+        try { return new PortStream(await client.OpenTcpConnectionAsync("localhost", port, ct)); }
+        catch (SshChannelException e) when (Alive) { throw new PortException(e.Message, e.Message.Contains("prohibited", StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
+    }
+
     public async Task<(int Code, string Out, string Errors)> AskAsync(string command, byte[]? input, CancellationToken ct)
     {
         try
@@ -170,23 +185,25 @@ sealed class SshLink : IDisposable
 
     public void Dispose() { client.Dispose(); socket.Dispose(); }
 
-    sealed class Pipe(SshLink link, RemoteProcess process) : Stream
+    /// <summary>Another stream whose failures are all IOExceptions.</summary>
+    public class Wrapped(Stream inner) : Stream
     {
-        readonly Stream from = process.ReadAsStream(StderrHandler.Ignore);
+        /// <summary>Nothing more comes from here. What the other side still says can be read.</summary>
+        public virtual void WriteEof() { if (inner is Wrapped more) more.WriteEof(); }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
-            try { return await from.ReadAsync(buffer, ct); }
+            try { return await inner.ReadAsync(buffer, ct); }
             catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
         }
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
-            try { await process.WriteAsync(buffer, ct); }
+            try { await inner.WriteAsync(buffer, ct); }
             catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) link.Dispose(); }
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) => WriteAsync(buffer.AsMemory(offset, count), ct).AsTask();
@@ -201,6 +218,27 @@ sealed class SshLink : IDisposable
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    public sealed class PortStream(SshDataStream inner) : Wrapped(inner)
+    {
+        readonly SshDataStream far = inner;
+        public override void WriteEof()
+        {
+            try { far.WriteEof(); }
+            catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
+        }
+    }
+
+    sealed class Pipe(SshLink link, RemoteProcess process) : Wrapped(process.ReadAsStream(StderrHandler.Ignore))
+    {
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            try { await process.WriteAsync(buffer, ct); }
+            catch (Exception e) when (e is SshException or InvalidOperationException) { throw new IOException(e.Message, e); }
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) link.Dispose(); }
     }
 }
 
@@ -254,7 +292,7 @@ public sealed class RoomHost(Func<string, Stream?> program, string folder = "$HO
     static string Last(string text) => text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 
     /// <summary>The library reads OpenSSH's own format. The older ones are read here.</summary>
-    static PrivateKeyCredential Load(string file, string? passphrase)
+    internal static PrivateKeyCredential Load(string file, string? passphrase)
     {
         string text;
         try { text = File.ReadAllText(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new InvalidOperationException("비밀키 파일을 읽지 못했습니다."); }

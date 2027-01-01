@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Parcel.Core;
 
-public enum TroubleKind { Other, Unreachable, HostKeyChanged, KeyRefused, KeyFile, Passphrase, Folder, Letter, WinFsp }
+public enum TroubleKind { Other, Unreachable, HostKeyChanged, KeyRefused, KeyFile, Passphrase, Folder, Letter, WinFsp, Port }
 
 /// <summary>What went wrong, in words the user can act on. <paramref name="Raw"/> is rclone's own line.</summary>
 public sealed partial record Trouble(TroubleKind Kind, string Text, string Raw = "")

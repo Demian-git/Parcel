@@ -31,7 +31,7 @@ public sealed class WindowTests : IAsyncDisposable
     public WindowTests()
     {
         places = new Places(home);
-        drives = new Drives(SftpServer.Rclone, places);
+        drives = new Drives(SftpServer.Rclone, places) { Settings = { IdleSeconds = SftpServer.Idle } };
         window = new MainWindow(drives, places);
         drives.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(window.Refresh);
     }
@@ -88,7 +88,7 @@ public sealed class WindowTests : IAsyncDisposable
         var mount = drives.All.Single();
         Assert.Equal("파도", File.ReadAllText(Path.Combine(mount.Target + Path.DirectorySeparatorChar, "바다.txt")));
         Assert.Equal("집 서버", drives.Settings.Servers.Single().Name);
-        await Until(() => Texts().Contains("사용 중"));
+        await Until(() => Texts().Contains("연결됨"));
         Shot("5-drive");
         await Until(() => Texts().Contains("쉬는 중"));
 
@@ -100,6 +100,10 @@ public sealed class WindowTests : IAsyncDisposable
 
         Click(window.FindControl<Button>("OpenSettings")!);
         Shot("6-settings");
+        Assert.Equal(-1, Get<ComboBox>("Idle").SelectedIndex); // The tests' own short time is not in the list.
+        Get<ComboBox>("Idle").SelectedItem = "30분";
+        Assert.Equal(1800, SettingsFile.Load(places.Settings).IdleSeconds);
+        Shot("6-settings-30");
         window.GoHome();
         Click(window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"{mount.Drive.Letter}: 드라이브 고치기"));
         Shot("7-edit");
@@ -110,16 +114,60 @@ public sealed class WindowTests : IAsyncDisposable
     }
 
     [AvaloniaFact]
+    public async Task A_port()
+    {
+        var server = sftp.Server("집 서버");
+        await drives.PutAsync(server);
+        window.Show();
+        await Until(() => Texts().Contains("포트 추가"));
+        Click(Named("집 서버에 포트 추가"));
+        foreach (var name in new[] { "Remote", "Local", "PortName" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
+        Shot("p1-new");
+        Click(Get<Button>("Save"));
+        Assert.Equal("서버의 포트를 1부터 65535까지의 숫자로 입력하세요.", Get<TextBlock>("ProblemText").Text);
+        // The SSH server's own port is taken on this PC.
+        Get<TextBox>("Remote").Text = sftp.Port.ToString();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Click(Get<Button>("Save"));
+        Assert.Contains("다른 프로그램이 쓰고 있습니다", Get<TextBlock>("ProblemText").Text);
+        Shot("p2-taken");
+        var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        free.Start();
+        var here = ((System.Net.IPEndPoint)free.LocalEndpoint).Port;
+        free.Dispose();
+        (Get<TextBox>("Local").Text, Get<TextBox>("PortName").Text) = (here.ToString(), "영화 서버");
+        await Until(() => Get<TextBlock>("Says").Text!.Contains($"localhost:{here}로"));
+        Click(Get<Button>("Save"));
+        await Until(() => Texts().Contains("쉬는 중") && Texts().Contains($"localhost:{here} → 서버의 {sftp.Port}"));
+        Shot("p3-listed");
+
+        Click(Named("집 서버에 포트 추가"));
+        (Get<TextBox>("Remote").Text, Get<TextBox>("Local").Text) = ("80", here.ToString());
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Click(Get<Button>("Save"));
+        Assert.Contains("“영화 서버”에서 쓰고 있습니다", Get<TextBlock>("ProblemText").Text);
+        window.GoHome();
+        window.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked = false;
+        await Until(() => Texts().Contains("꺼짐"));
+        Assert.False(ForwardMount.Taken(here));
+        Click(Named("영화 서버 포트 고치기"));
+        Click(Get<Button>("Remove"));
+        await Until(() => server.Forwards.Count == 0 && Get<TextBlock>("TopTitle").Text == "드라이브");
+    }
+
+    Button Named(string name) => window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
+
+    [AvaloniaFact]
     public async Task Every_state_of_a_drive_is_told()
     {
         // Drives of servers that are not there, for a picture of a full list.
-        drives.Settings.Servers.Add(new Server { Name = "집 NAS", Host = "nas.example.com", User = "kim", Drives = { new Drive { Letter = "X", Folder = "/data/사진", On = false }, new Drive { Letter = "Y", Folder = "/data/영화", On = false } } });
+        drives.Settings.Servers.Add(new Server { Name = "집 NAS", Host = "nas.example.com", User = "kim", Drives = { new Drive { Letter = "X", Folder = "/data/사진", On = false }, new Drive { Letter = "Y", Folder = "/data/영화", On = false } }, Forwards = { new Forward { Name = "Jellyfin", Remote = 8096, Local = 8096, On = false }, new Forward { Remote = 5432, Local = 15432, On = false } } });
         drives.Settings.Servers.Add(new Server { Name = "회사", Host = "files.example.com", Port = 2222, User = "minji", KeyFile = "/none", Drives = { new Drive { Letter = "Z", Name = "공유 문서", Folder = "/srv/share", On = false } } });
         drives.Save();
         var full = new Drives(SftpServer.Rclone, places);
         var second = new MainWindow(full, places);
         second.Show();
-        Assert.Equal(3, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
+        Assert.Equal(5, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
         Shot("8-servers", second);
         // Its key file is not there.
         var broken = full.Settings.Servers[1];

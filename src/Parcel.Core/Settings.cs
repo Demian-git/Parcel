@@ -10,6 +10,8 @@ public sealed class Settings
 {
     public List<Server> Servers { get; set; } = [];
     public Rooms.RoomSettings Room { get; set; } = new();
+    /// <summary>A connection that nobody uses for this long is closed, and made again when it is needed. Zero: never.</summary>
+    public int IdleSeconds { get; set; } = 30 * 60;
 
     [JsonIgnore] public IEnumerable<(Server Server, Drive Drive)> Drives => Servers.SelectMany(s => s.Drives.Select(d => (s, d)));
 }
@@ -27,6 +29,7 @@ public sealed class Server
     /// <summary>Keys the server showed when it was added: "algorithm base64", separated by commas.</summary>
     public string HostKeys { get; set; } = "";
     public List<Drive> Drives { get; set; } = [];
+    public List<Forward> Forwards { get; set; } = [];
 
     [JsonIgnore] public string Address => $"{User}@{Host}{(Port == 22 ? "" : $":{Port}")}";
     [JsonIgnore] public string Title => Name.Length > 0 ? Name : Host;

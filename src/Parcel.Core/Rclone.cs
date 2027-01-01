@@ -12,7 +12,7 @@ public sealed class Rclone(string exe)
     public string Exe => exe;
 
     /// <summary>Unpacks the rclone that came with the app, once per version.</summary>
-    public static Rclone Unpack(Stream zip, string folder, TimeSpan? idle = null)
+    public static Rclone Unpack(Stream zip, string folder)
     {
         var name = OperatingSystem.IsWindows() ? "rclone.exe" : "rclone";
         var target = Path.Combine(folder, $"rclone-{Version}", name);
@@ -28,7 +28,7 @@ public sealed class Rclone(string exe)
         }
         foreach (var old in Directory.GetDirectories(folder, "rclone-*").Where(d => d != Path.GetDirectoryName(target)))
             try { Directory.Delete(old, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* still running: next time */ }
-        return idle is { } time ? new Rclone(target) { IdleTimeout = time } : new Rclone(target);
+        return new Rclone(target);
     }
 
     public ProcessStartInfo Start(IEnumerable<string> arguments, IReadOnlyDictionary<string, string>? environment = null)
@@ -66,11 +66,12 @@ public sealed class Rclone(string exe)
 
     /// <summary>
     /// Writes the server as a remote called <paramref name="remote"/> and returns the environment that opens the file.
+    /// The connection closes itself after <paramref name="idleSeconds"/> without use (zero: never), and opens again when it is needed.
     /// The passphrase has to be inside this file. Given from outside, rclone adds a random suffix to the remote's name,
     /// and with it to the cache folder, so that files waiting for upload are never found again. A file with a passphrase is
     /// encrypted under a password that is made anew each time and never stored.
     /// </summary>
-    public async Task<Dictionary<string, string>> WriteConfigAsync(string path, string remote, Server server, CancellationToken ct = default)
+    public async Task<Dictionary<string, string>> WriteConfigAsync(string path, string remote, Server server, int idleSeconds = 20, CancellationToken ct = default)
     {
         var lines = new List<string>
         {
@@ -78,7 +79,7 @@ public sealed class Rclone(string exe)
             $"host = {Clean(server.Host)}", $"port = {server.Port}", $"user = {Clean(server.User)}", $"key_file = {Clean(server.KeyFile)}",
             // No commands are run on the server: checksums would make it read whole files from its disk.
             "shell_type = none", "disable_hashcheck = true",
-            $"idle_timeout = {(int)IdleTimeout.TotalSeconds}s",
+            $"idle_timeout = {idleSeconds}s",
         };
         if (server.HostKeys.Length > 0) lines.Add($"host_keys = {Clean(server.HostKeys)}");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -96,9 +97,6 @@ public sealed class Rclone(string exe)
         if (set.Code != 0) throw new InvalidOperationException("키 암호를 설정에 넣지 못했습니다: " + set.Errors.Trim());
         return environment;
     }
-
-    /// <summary>The connection closes itself after this long without use, and opens again when it is needed.</summary>
-    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(20);
 
     static string Clean(string value) => new([.. value.Trim().Where(c => !char.IsControl(c))]);
 }

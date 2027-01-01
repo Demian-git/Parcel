@@ -13,6 +13,8 @@ public sealed class SftpServer : IDisposable
 {
     public static readonly bool HasOpenSsh = File.Exists("/usr/sbin/sshd");
     public static readonly Rclone Rclone = Tool();
+    /// <summary>How long a connection lies unused in the tests.</summary>
+    public const int Idle = 5;
 
     readonly string allowed;
     /// <summary>The list of keys that may come in.</summary>
@@ -101,6 +103,6 @@ public sealed class SftpServer : IDisposable
         var root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "Directory.Build.props"))) root = Path.GetDirectoryName(root)!;
         using var zip = File.OpenRead(Path.Combine(root, "vendor", OperatingSystem.IsWindows() ? "rclone-windows.zip" : "rclone-linux.zip"));
-        return Rclone.Unpack(zip, Path.Combine(root, "vendor", "unpacked"), TimeSpan.FromSeconds(5));
+        return Rclone.Unpack(zip, Path.Combine(root, "vendor", "unpacked"));
     }
 }

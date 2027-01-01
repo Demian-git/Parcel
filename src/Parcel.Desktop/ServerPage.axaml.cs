@@ -165,7 +165,7 @@ public partial class ServerPage : Page
         {
             removing = true;
             Remove.Content = "정말 지우기";
-            RemoveNote.Text = $"이 PC에서 서버와 드라이브 {old!.Drives.Count}개의 설정을 지웁니다. 서버의 파일은 그대로 있습니다.";
+            RemoveNote.Text = $"이 PC에서 서버와 드라이브 {old!.Drives.Count}개, 포트 {old.Forwards.Count}개의 설정을 지웁니다. 서버의 파일은 그대로 있습니다.";
             RemoveNote.IsVisible = true;
             return;
         }

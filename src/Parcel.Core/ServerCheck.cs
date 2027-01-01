@@ -17,7 +17,7 @@ public sealed class ServerCheck(Rclone rclone, string folder)
         var config = Path.Combine(folder, $"check-{Server.NewId()}.conf");
         try
         {
-            var environment = await rclone.WriteConfigAsync(config, remote, server, ct);
+            var environment = await rclone.WriteConfigAsync(config, remote, server, ct: ct);
             List<string> arguments = ["--config", config, "lsjson", $"{remote}:{path}", "--no-modtime", "--no-mimetype", "--retries", "1", "--low-level-retries", "1", "--contimeout", "10s", "--timeout", "30s"];
             if (server.HostKeys.Length == 0) arguments.Add("--sftp-pin-host-key");
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
