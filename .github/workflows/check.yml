@@ -1,9 +1,22 @@
-# Real drive letters, which only a real Windows can show.
-name: Windows
+# Real drive letters, which only a real Windows can show, and the room server on a Linux of its own.
+name: Check
 on:
   push:
   workflow_dispatch:
 jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix: { include: [{ to: x64, on: ubuntu-latest }, { to: arm64, on: ubuntu-24.04-arm }] }
+    name: server-${{ matrix.to }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish src/Parcel.Server -c Release -r linux-${{ matrix.to }} -o dist
+      - run: ./tests/server.sh dist/parcel-room
   drives:
     strategy:
       fail-fast: false

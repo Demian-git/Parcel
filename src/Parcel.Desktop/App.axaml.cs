@@ -32,8 +32,11 @@ public partial class App : Application
             window = new MainWindow(drives, places);
             drives.Changed += RefreshSoon;
             drives.StartAll();
+            window.Rooms.Changed += RefreshSoon;
+            window.Rooms.Offered += _ => Dispatcher.UIThread.Post(Call);
+            _ = window.Rooms.ReturnAsync();
             // Back on a network, or on another one: servers that were away may answer now.
-            NetworkChange.NetworkAddressChanged += (_, _) => drives.TryNow();
+            NetworkChange.NetworkAddressChanged += (_, _) => { drives.TryNow(); window.Rooms.Room?.TryNow(); };
 
             window.Quit += () => { quitting = true; desktop.Shutdown(); };
             // Closing the window leaves the drives running, with an icon in the tray.
@@ -45,7 +48,7 @@ public partial class App : Application
                 window.Hide();
             };
             // Windows gives a few seconds when it shuts down. What is not uploaded by then goes on next time.
-            desktop.Exit += (_, _) => Task.Run(drives.StopAllAsync).Wait(TimeSpan.FromSeconds(quitting ? 12 : 4));
+            desktop.Exit += (_, _) => Task.Run(() => Task.WhenAll(drives.StopAllAsync(), window.Rooms.DisposeAsync().AsTask())).Wait(TimeSpan.FromSeconds(quitting ? 12 : 4));
             AddTray(desktop);
             window.WatchForUpdates();
             // Started with Windows, nobody is there to answer the administrator's question: then the window's button waits.
@@ -81,6 +84,15 @@ public partial class App : Application
         window.Show();
         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
         window.Activate();
+    }
+
+    /// <summary>Somebody wants to send something. The window appears, but what the user is typing elsewhere goes on.</summary>
+    void Call()
+    {
+        if (window.IsActive) return;
+        window.GoRoom();
+        if (!window.IsVisible) { window.ShowActivated = false; window.Show(); window.ShowActivated = true; }
+        if (OperatingSystem.IsWindows() && window.TryGetPlatformHandle() is { } handle) Flash.Call(handle.Handle);
     }
 
     /// <summary>Changes come from many threads: draw once for all of them.</summary>

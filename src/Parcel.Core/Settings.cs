@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +9,7 @@ namespace Parcel.Core;
 public sealed class Settings
 {
     public List<Server> Servers { get; set; } = [];
+    public Rooms.RoomSettings Room { get; set; } = new();
 
     [JsonIgnore] public IEnumerable<(Server Server, Drive Drive)> Drives => Servers.SelectMany(s => s.Drives.Select(d => (s, d)));
 }
@@ -48,24 +50,32 @@ public sealed class Drive
 partial class SettingsJson : JsonSerializerContext;
 
 /// <summary>Where Parcel keeps its things. PARCEL_HOME puts everything in one folder, for tests.</summary>
-public sealed class Places
+public sealed partial class Places
 {
     public string Settings { get; }
     public string Work { get; }
     public string Tools => Path.Combine(Work, "tools");
     public string Cache => Path.Combine(Work, "cache");
     public string Configs => Path.Combine(Work, "run");
+    /// <summary>Where files from rooms go.</summary>
+    public string Downloads { get; }
 
     public Places(string? home = null)
     {
         home ??= Environment.GetEnvironmentVariable("PARCEL_HOME");
-        if (!string.IsNullOrEmpty(home)) (Settings, Work) = (Path.Combine(home, "settings.json"), home);
+        if (!string.IsNullOrEmpty(home)) (Settings, Work, Downloads) = (Path.Combine(home, "settings.json"), home, Path.Combine(home, "downloads"));
         else
         {
             Settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "Parcel", "settings.json");
             Work = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Parcel");
+            Downloads = OperatingSystem.IsWindows() && SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, 0, out var moved) == 0
+                ? moved : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         }
     }
+
+    /// <summary>People move their Downloads folder to another disk.</summary>
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHGetKnownFolderPath(in Guid id, uint flags, nint token, out string path);
 }
 
 public static class SettingsFile

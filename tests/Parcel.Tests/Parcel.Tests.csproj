@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Parcel.Core/Parcel.Core.csproj" />
     <ProjectReference Include="../../src/Parcel.Desktop/Parcel.Desktop.csproj" />
+    <ProjectReference Include="../../src/Parcel.Server/Parcel.Server.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />

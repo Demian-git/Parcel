@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Parcel.Core;
+using Parcel.Core.Rooms;
 
 namespace Parcel.Desktop;
 
@@ -22,13 +23,17 @@ public abstract class Page : UserControl
 public partial class MainWindow : Window
 {
     readonly HomePage home;
+    readonly RoomPage room;
+    readonly DispatcherTimer pace = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer look = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly Updater updater = new("Parcel.exe");
     DispatcherTimer? daily;
     string linked = "";
+    int shown;
 
     public Drives Drives { get; }
     public Places Places { get; }
+    public RoomKeeper Rooms { get; }
     internal Update? Update { get; private set; }
     public event Action? Quit;
 
@@ -37,10 +42,23 @@ public partial class MainWindow : Window
         (Drives, Places) = (drives, places);
         InitializeComponent();
         home = new HomePage(this);
+        Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads);
+        room = new RoomPage(this);
         Link(OpenHome, "IconDrive", "드라이브");
+        Link(OpenRoom, "IconRoom", "방");
         Link(AddServer, "IconPlus", "서버 추가");
         Link(OpenSettings, "IconSettings", "설정");
         OpenHome.Click += (_, _) => GoHome();
+        OpenRoom.Click += (_, _) => GoRoom();
+        // Progress is measured once a second, and only while something moves.
+        pace.Tick += (_, _) =>
+        {
+            if (Rooms.Room is not { } now) return;
+            var moving = now.Transfers.Where(t => !t.Over).ToList();
+            foreach (var t in moving) t.Measure();
+            if (Page.Content == room && IsVisible && (moving.Count > 0 || now.Shelf.Length > 0)) room.Refresh();
+        };
+        pace.Start();
         AddServer.Click += (_, _) => Go(new ServerPage(this, null));
         OpenSettings.Click += (_, _) => Go(new SettingsPage(this));
         KeyDown += (_, e) => { if (e.Key == Key.Escape && Page.Content != home) { GoHome(); e.Handled = true; } };
@@ -54,6 +72,7 @@ public partial class MainWindow : Window
     public MainWindow() : this(new Drives(new Rclone("rclone"), new Places()), new Places()) { }
 
     public void GoHome() => Go(home);
+    public void GoRoom() => Go(room);
 
     /// <summary>What a first start needs before there can be drives.</summary>
     public Task PrepareAsync() => home.PrepareAsync();
@@ -86,6 +105,9 @@ public partial class MainWindow : Window
         }
         foreach (var link in ServerLinks.Children) link.Classes.Set("on", page?.About is { } about && about.Id.Equals(link.Tag));
         OpenHome.Classes.Set("on", page is HomePage or DrivePage);
+        OpenRoom.Classes.Set("on", page is RoomPage);
+        var asked = Rooms.Room?.Transfers.Count(t => t is { Outgoing: false, State: TransferState.Offered }) ?? 0;
+        if (asked != shown) Link(OpenRoom, "IconRoom", (shown = asked) > 0 ? $"방 ({asked})" : "방");
         AddServer.Classes.Set("on", page is ServerPage { About: null });
         OpenSettings.Classes.Set("on", page is SettingsPage);
         page?.Refresh();

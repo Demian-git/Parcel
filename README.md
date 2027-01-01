@@ -1,12 +1,45 @@
 # Parcel
 
-SFTP 서버의 폴더를 Windows 드라이브(X:, Y:, Z:, W: …)로 씁니다. 서버는 여러 개, 서버마다 드라이브도 여러 개 둘 수 있습니다.
+파일을 나누는 두 가지 방법을 한 Windows 앱에 담았습니다.
+
+- **드라이브**: SFTP 서버의 폴더를 X:, Y:, Z:, W: 같은 드라이브로 씁니다.
+- **방**: 초대받은 사람끼리 PC에서 PC로 파일을 바로 보내거나, 정한 시간 동안 방에 올려 둡니다.
+
+## 드라이브
+
+서버는 여러 개, 서버마다 드라이브도 여러 개 둘 수 있습니다.
 
 - **어떤 서버든**: SSH(SFTP)로 들어갈 수 있으면 됩니다. 서버에 설치할 것은 없습니다.
 - **비밀키로만**: OpenSSH 키를 쓰거나 앱에서 새로 만듭니다. 처음 만난 서버의 지문을 기억하고, 달라지면 연결하지 않습니다.
 - **안 쓰면 쉽니다**: 20초 동안 읽고 쓰지 않으면 연결을 닫고, 폴더나 파일을 열면 저절로 다시 잇습니다. 탐색기 창을 열어 두기만 하면 서버를 깨우지 않습니다.
 - **PC에 남기지 않습니다**: 파일은 열 때마다 서버에서 바로 읽습니다.
 - **끊겨도 잃지 않습니다**: 저장한 파일은 서버에 다 올라갈 때까지만 이 PC에 두고, 올라가면 지웁니다. 올리는 중에 꺼지면 다음에 켤 때 이어서 올립니다.
+
+## 방
+
+- **PC에서 PC로 바로**: 방에 있는 사람에게 파일이나 폴더를 보내면, 받는 사람이 **받기**를 누를 때 두 PC가 직접 주고받습니다. 서로 다른 집의 공유기 뒤에 있어도 대개 됩니다. 길이 없으면 서버가 전해 주고, 어느 쪽인지 사람마다 보입니다.
+- **방에 올려 두기**: 모두가 받을 수 있게 서버에 올립니다. 10분부터 7일까지 고른 시간이 지나면 서버에서 지워집니다. 올린 사람이 꺼져 있어도, 나중에 들어온 사람도 받을 수 있습니다.
+- **서버는 내용을 모릅니다**: 파일, 파일 이름, 사람 이름은 초대 코드로 만든 키로 PC에서 암호화합니다. 서버에는 코드가 가지 않습니다.
+- **끊기면 이어서**: 보내기, 올리기, 받기 모두 끊긴 자리부터 다시 갑니다.
+
+받은 파일은 다운로드 폴더에 들어가고, 같은 이름이 있으면 번호를 붙입니다. 초대를 가진 사람은 누구나 들어올 수 있으니 함께할 사람에게만 보내세요.
+
+### 방 서버
+
+방을 만들 사람만 리눅스 서버 한 대가 필요합니다. 들어가는 사람은 초대만 있으면 됩니다.
+
+```sh
+curl -Lo parcel-room https://github.com/Demian-git/Parcel/releases/latest/download/parcel-room-linux-x64   # ARM은 parcel-room-linux-arm64
+chmod +x parcel-room
+sudo ./parcel-room install
+```
+
+끝나면 **서버 주소**와 **방 만들기 열쇠**가 나옵니다. 앱의 **방 → 새 방 만들기**에 넣으세요. 밖에서도 들어오게 하려면 TCP 8722 포트를 열고(집이라면 공유기에서 이 서버로 넘기고) 주소에는 밖에서 보이는 도메인이나 공인 IP를 씁니다.
+
+- 올려 둔 파일은 모두 합쳐 20GB까지, 길게는 7일까지 둡니다. `install --space 100G --days 30`처럼 바꾸고, `--space 0`이면 올려 두기를 끕니다. 포트는 `--port`로 바꿉니다.
+- 새 버전으로 바꿀 때도 새 파일로 `install`을 다시 하면 됩니다. 열쇠와 올려 둔 파일은 그대로 있습니다. 붙였던 옵션은 다시 붙이세요.
+- `parcel-room key`는 열쇠를 다시 보여 주고, `parcel-room uninstall`은 올려 둔 파일까지 지웁니다.
+- 마지막 사람이 나가고 10분이 지나면 방이 닫힙니다. 올려 둔 파일이 있으면 그것이 사라질 때까지 열려 있습니다.
 
 ## 설치
 
@@ -18,6 +51,7 @@ SFTP 서버의 폴더를 Windows 드라이브(X:, Y:, Z:, W: …)로 씁니다. 
 
 ## 알아 둘 것
 
+- 방에 처음 들어갈 때 Windows 방화벽이 물으면 허용하세요. 거절해도 쓸 수 있지만, 직접 연결되지 않고 서버를 거칠 때가 늘어납니다.
 - 네트워크 드라이브라서 **지운 파일은 휴지통으로 가지 않고 바로 지워집니다.**
 - 관리자 권한으로 실행한 프로그램에는 드라이브가 보이지 않습니다. Windows의 네트워크 드라이브가 모두 그렇습니다.
 - 다른 기기에서 바꾼 파일은 폴더에 다시 들어가거나 탐색기에서 새로고침(F5)하면 보입니다. 5초 안에 다시 읽으면 방금 읽은 목록이 나옵니다.
@@ -31,7 +65,7 @@ SFTP 서버의 폴더를 Windows 드라이브(X:, Y:, Z:, W: …)로 씁니다. 
 ```sh
 ./fetch.sh                      # rclone을 받아 해시를 확인
 dotnet test tests/Parcel.Tests  # 진짜 SFTP 서버와 드라이브로 검사 (Linux는 FUSE, Windows는 WinFsp)
-./build.sh                      # dist/Parcel.exe
+./build.sh                      # dist/Parcel.exe, dist/parcel-room-linux-*
 ./release.sh "바뀐 점"           # Directory.Build.props의 버전으로 GitHub에 배포
 ```
 
@@ -39,8 +73,10 @@ dotnet test tests/Parcel.Tests  # 진짜 SFTP 서버와 드라이브로 검사 (
 
 | 폴더 | 내용 |
 | --- | --- |
-| `src/Parcel.Core` | 서버, 드라이브, 설정, 업데이트. 화면과 Windows를 모릅니다 |
+| `src/Parcel.Core` | 드라이브, 방, 설정, 업데이트. 화면을 모릅니다 |
+| `src/Parcel.Server` | 리눅스용 방 서버 `parcel-room` |
 | `src/Parcel.Desktop` | Windows 앱 (Avalonia, Chalk 디자인) |
+| `tests/server.sh` | 방 서버를 진짜 systemd에 설치하고 지워 보는 검사 (GitHub Actions) |
 | `tests/smoke.ps1` | 완성된 exe를 실제 Windows에서 써 보는 검사 (GitHub Actions) |
 
 [rclone](https://rclone.org)이 SFTP와 캐시를, [WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos](https://github.com/winfsp/winfsp)가 드라이브를 맡습니다. [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES.txt)

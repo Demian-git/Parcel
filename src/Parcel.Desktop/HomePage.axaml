@@ -14,7 +14,7 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="4" VerticalAlignment="Center">
           <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="UpdateNote" Classes="small wrap" Text="바꾸는 동안 드라이브가 잠깐 끊깁니다." />
+          <TextBlock x:Name="UpdateNote" Classes="small wrap" Text="바꾸는 동안 드라이브와 방이 잠깐 끊깁니다." />
         </StackPanel>
         <Button x:Name="InstallUpdate" Grid.Column="1" Content="업데이트" VerticalAlignment="Center" />
       </Grid>

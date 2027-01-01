@@ -26,7 +26,7 @@
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24" Margin="20,16">
           <StackPanel Spacing="4">
             <TextBlock Text="Parcel 종료" />
-            <TextBlock Classes="small wrap" Text="드라이브도 함께 사라집니다. 창만 닫으면 드라이브는 그대로 있습니다." />
+            <TextBlock Classes="small wrap" Text="드라이브도 사라지고 방에서도 나갑니다. 창만 닫으면 그대로 있습니다." />
           </StackPanel>
           <Button x:Name="QuitApp" Grid.Column="1" Classes="danger" Content="종료" VerticalAlignment="Center" AutomationProperties.Name="Parcel 종료" />
         </Grid>

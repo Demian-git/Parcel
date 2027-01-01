@@ -3,20 +3,21 @@
         Width="920" Height="640" MinWidth="680" MinHeight="440" WindowStartupLocation="CenterScreen">
   <Grid ColumnDefinitions="208,*">
     <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource LineQuiet}" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="10,18,10,12">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="10,18,10,12">
         <StackPanel Orientation="Horizontal" Spacing="10" Margin="8,0,8,18">
           <Image Source="avares://Parcel/Assets/icon.png" Width="24" Height="24" />
           <TextBlock Classes="h4" Text="Parcel" VerticalAlignment="Center" />
         </StackPanel>
         <Button x:Name="OpenHome" Grid.Row="1" Classes="nav" />
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" Margin="0,18,0,8">
+        <Button x:Name="OpenRoom" Grid.Row="2" Classes="nav" Margin="0,2,0,0" />
+        <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" Margin="0,18,0,8">
           <StackPanel Spacing="2">
             <TextBlock Text="서버" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Faint}" Margin="10,0,0,6" />
             <StackPanel x:Name="ServerLinks" Spacing="2" />
             <Button x:Name="AddServer" Classes="nav" />
           </StackPanel>
         </ScrollViewer>
-        <Button x:Name="OpenSettings" Grid.Row="3" Classes="nav" />
+        <Button x:Name="OpenSettings" Grid.Row="4" Classes="nav" />
       </Grid>
     </Border>
     <Grid Grid.Column="1" RowDefinitions="Auto,*">
