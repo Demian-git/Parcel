@@ -10,7 +10,7 @@
       </ScrollViewer>
       <Border Classes="line" />
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="16,10,8,10">
-        <TextBlock x:Name="Limit" FontSize="12" Foreground="{StaticResource Faint}" TextWrapping="Wrap" LineHeight="17" VerticalAlignment="Center" Text="여기서 켠 드라이브는&#10;10분 동안 안 쓰면 연결을 끊습니다." />
+        <TextBlock x:Name="Limit" FontSize="12" Foreground="{StaticResource Faint}" TextWrapping="Wrap" LineHeight="17" VerticalAlignment="Center" Text="여기서 켠 드라이브는&#10;10분 동안 안 쓰면 꺼집니다." />
         <Button x:Name="OpenParcel" Grid.Column="1" Classes="link" Content="Parcel 열기" VerticalAlignment="Center" />
       </Grid>
     </StackPanel>

@@ -10,11 +10,16 @@ public sealed class Settings
 {
     public List<Server> Servers { get; set; } = [];
     public Rooms.RoomSettings Room { get; set; } = new();
-    /// <summary>A connection that nobody uses for this long is closed, and made again when it is needed. Zero: never.</summary>
+    /// <summary>A drive or port that nobody uses for this long is turned off. Zero: never.</summary>
     public int IdleSeconds { get; set; } = 30 * 60;
-    /// <summary>The same for drives turned on from the tray, whatever the setting says.</summary>
-    public const int TrayIdleSeconds = 10 * 60;
-    public int IdleOf(Drive drive) => drive.FromTray ? TrayIdleSeconds : IdleSeconds;
+    /// <summary>Long before that its connection is closed, and made again when it is needed. Only tests have another time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public int? RestSeconds { get; set; }
+    [JsonIgnore] public int Rest => RestSeconds ?? 5 * 60;
+    /// <summary>The limit for drives turned on from the tray, whatever the setting says.</summary>
+    [JsonIgnore] public int TraySeconds { get; set; } = 10 * 60;
+    /// <summary>The shortest limit there is to choose: a good deal longer than the rest.</summary>
+    public const int Shortest = 10 * 60;
+    public int LimitOf(Drive drive) => drive.FromTray ? TraySeconds : IdleSeconds;
 
     [JsonIgnore] public IEnumerable<(Server Server, Drive Drive)> Drives => Servers.SelectMany(s => s.Drives.Select(d => (s, d)));
 }
@@ -91,7 +96,13 @@ public static class SettingsFile
     public static Settings Load(string path)
     {
         if (!File.Exists(path)) return new Settings();
-        try { return JsonSerializer.Deserialize(File.ReadAllBytes(path), SettingsJson.Default.Settings) ?? new Settings(); }
+        try
+        {
+            var settings = JsonSerializer.Deserialize(File.ReadAllBytes(path), SettingsJson.Default.Settings) ?? new Settings();
+            // Up to 0.6.0 it was the time until the connection closed, and could be very short.
+            if (settings.IdleSeconds is > 0 and < Settings.Shortest) settings.IdleSeconds = Settings.Shortest;
+            return settings;
+        }
         catch (JsonException)
         {
             // Unreadable: start over, but keep what was there.

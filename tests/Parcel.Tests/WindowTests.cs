@@ -31,7 +31,7 @@ public sealed class WindowTests : IAsyncDisposable
     public WindowTests()
     {
         places = new Places(home);
-        drives = new Drives(SftpServer.Rclone, places) { Settings = { IdleSeconds = SftpServer.Idle } };
+        drives = new Drives(SftpServer.Rclone, places) { Settings = { RestSeconds = SftpServer.Idle } };
         window = new MainWindow(drives, places);
         drives.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(window.Refresh);
     }
@@ -100,9 +100,9 @@ public sealed class WindowTests : IAsyncDisposable
 
         Click(window.FindControl<Button>("OpenSettings")!);
         Shot("6-settings");
-        Assert.Equal(-1, Get<ComboBox>("Idle").SelectedIndex); // The tests' own short time is not in the list.
-        Get<ComboBox>("Idle").SelectedItem = "30분";
-        Assert.Equal(1800, SettingsFile.Load(places.Settings).IdleSeconds);
+        Assert.Equal("30분", Get<ComboBox>("Idle").SelectedItem);
+        Get<ComboBox>("Idle").SelectedItem = "1시간";
+        Assert.Equal(3600, SettingsFile.Load(places.Settings).IdleSeconds);
         Shot("6-settings-30");
         window.GoHome();
         Click(window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == $"{mount.Drive.Letter}: 드라이브 고치기"));
@@ -181,25 +181,22 @@ public sealed class WindowTests : IAsyncDisposable
         ToggleSwitch Switch(string letter) => panel.GetVisualDescendants().OfType<ToggleSwitch>().Single(s => Avalonia.Automation.AutomationProperties.GetName(s) == letter + ": 켜기");
         Assert.Equal((false, true), (Switch("X").IsChecked, Switch("Y").IsChecked));
 
-        string Limit(Drive drive) => File.ReadLines(Path.Combine(places.Configs, drive.Id + ".conf")).Single(l => l.StartsWith("idle_timeout"));
         Switch("X").IsChecked = true;
         await Until(() => drives[first].Status.State is DriveState.Active or DriveState.Resting);
         await Task.Delay(400); // The switch slides.
         Shot("t2-tray-on", panel);
-        Assert.Equal("idle_timeout = 600s", Limit(first));
-        Assert.Equal($"idle_timeout = {SftpServer.Idle}s", Limit(other));
+        Assert.Equal((600, 1800), (drives.Settings.LimitOf(first), drives.Settings.LimitOf(other)));
         Assert.Equal([true, false], SettingsFile.Load(places.Settings).Drives.Select(d => d.Drive.FromTray));
         // The setting is for the others.
-        await drives.IdleAsync(60);
-        await Until(() => drives[other].Status.State is DriveState.Active or DriveState.Resting);
-        Assert.Equal(("idle_timeout = 600s", "idle_timeout = 60s"), (Limit(first), Limit(other)));
+        drives.OffAfter(3600);
+        Assert.Equal((600, 3600), (drives.Settings.LimitOf(first), drives.Settings.LimitOf(other)));
 
         Switch("X").IsChecked = false;
         await Until(() => drives[first].Status.State == DriveState.Off);
         // From the window, the setting counts again.
         await drives.SwitchAsync(first, true);
         await Until(() => drives[first].Status.State is DriveState.Active or DriveState.Resting);
-        Assert.Equal("idle_timeout = 60s", Limit(first));
+        Assert.Equal(3600, drives.Settings.LimitOf(first));
         Click(panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "OpenParcel"));
         Assert.True(asked);
         Assert.False(panel.IsVisible);

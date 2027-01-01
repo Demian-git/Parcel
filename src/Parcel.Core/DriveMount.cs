@@ -38,6 +38,8 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
     public Drive Drive => drive;
     public DriveStatus Status => status;
     public event Action? Changed;
+    /// <summary>Nobody used it for as long as it may stay on then.</summary>
+    public event Action? Unused;
     /// <summary>Called with each rclone that starts, to tie it to this program.</summary>
     public Action<Process>? Started { get; init; }
 
@@ -114,7 +116,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(Target);
 
         var config = Path.Combine(places.Configs, drive.Id + ".conf");
-        var environment = await rclone.WriteConfigAsync(config, Remote, server, settings.IdleOf(drive), ct);
+        var environment = await rclone.WriteConfigAsync(config, Remote, server, settings.Rest, ct);
         // Only this program can talk to its rclone: on this PC alone, with a password made for this run.
         var port = FreePort();
         var word = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
@@ -149,6 +151,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
                 last = null;
                 await RefreshAsync();
             }
+            await WatchAsync(running, ct);
             await running.WaitForExitAsync(ct);
             return Trouble.Explain(Said());
         }
@@ -221,6 +224,29 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             if (process == running) Set(new DriveStatus(connected ? DriveState.Active : DriveState.Resting, uploads, trouble));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { /* ending: the loop tells */ }
+    }
+
+    /// <summary>Until the drive ends, or nobody used it for so long that it is to be turned off.</summary>
+    async Task WatchAsync(Process running, CancellationToken ct)
+    {
+        var used = Environment.TickCount64;
+        while (!running.HasExited)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(settings.Rest / 6.0, 0.5, 10)), ct);
+            try
+            {
+                using var stats = await CallAsync("vfs/stats");
+                // A file that is open for changes, or not on the server yet, is in use, also while nothing moves.
+                if (Sockets.Connected(running.Id, server.Port) || stats.RootElement.GetProperty("diskCache").GetProperty("files").GetInt32() > 0) used = Environment.TickCount64;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { continue; }
+            // The connection was there for a rest after the last use.
+            if (settings.LimitOf(drive) is var limit and > 0 && Environment.TickCount64 - used >= (limit - settings.Rest) * 1000L)
+            {
+                _ = Task.Run(() => Unused?.Invoke(), CancellationToken.None);
+                return;
+            }
+        }
     }
 
     async Task<JsonDocument> CallAsync(string what)

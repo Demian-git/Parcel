@@ -10,7 +10,7 @@ Copy-Item "$root/key.pub" "$root/allowed"
 Set-Content "$root/files/hello.txt" "hello" -NoNewline
 $server = Start-Process $rclone "serve sftp `"$root\files`" --addr 127.0.0.1:42022 --key `"$root\host`" --authorized-keys `"$root\allowed`" --config NUL --dir-cache-time 0s" -PassThru -WindowStyle Hidden
 $host_ = ((Get-Content "$root/host.pub") -split ' ')[0..1] -join ' '
-@{ idleSeconds = 20; servers = @(@{ id = "s1"; name = "집 서버"; host = "127.0.0.1"; port = 42022; user = "tester"; keyFile = "$root\key"; hostKeys = $host_
+@{ restSeconds = 20; servers = @(@{ id = "s1"; name = "집 서버"; host = "127.0.0.1"; port = 42022; user = "tester"; keyFile = "$root\key"; hostKeys = $host_
    drives = @(@{ id = "d1"; letter = "X"; name = "사진"; folder = ""; on = $true }, @{ id = "d2"; letter = "Y"; name = ""; folder = "안쪽"; on = $true }) }) } |
   ConvertTo-Json -Depth 6 | Set-Content "$root/home/settings.json" -Encoding utf8NoBOM
 $env:PARCEL_HOME = "$root\home"
@@ -95,7 +95,7 @@ try {
   Flip; Wait-For "the tray turns Y: off" { -not (Test-Path Y:\) } 20
   if (-not (Test-Path X:\)) { throw "X: went too" }
   Flip; Wait-For "the tray turns Y: on" { Test-Path Y:\ } 30
-  if (-not (Select-String -Path "$root/home/run/d2.conf" -Pattern "idle_timeout = 600s" -Quiet)) { throw "Not ten minutes: $(Get-Content "$root/home/run/d2.conf" | Select-String idle)" }
+  if (-not ((Get-Content "$root/home/settings.json" -Raw | ConvertFrom-Json).servers[0].drives[1]).fromTray) { throw "It is not known as one from the tray" }
   Start-Sleep 1; Shoot "shots/tray-on.png"
   # However it ends, no drive stays behind.
   $app | Stop-Process -Force

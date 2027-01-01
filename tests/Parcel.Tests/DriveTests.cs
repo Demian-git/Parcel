@@ -19,7 +19,7 @@ public abstract class DriveTests : IAsyncDisposable
     protected DriveTests()
     {
         places = new Places(home);
-        drives = new Drives(SftpServer.Rclone, places) { Settings = { IdleSeconds = SftpServer.Idle } };
+        drives = new Drives(SftpServer.Rclone, places) { Settings = { RestSeconds = SftpServer.Idle } };
     }
 
     public static TheoryData<bool> Kinds => SftpServer.HasOpenSsh ? [true, false] : [false];
@@ -123,6 +123,57 @@ public sealed class RoundTripTests : DriveTests
         Assert.Equal(big, File.ReadAllBytes(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")));
         Assert.False(File.Exists(Path.Combine(sftp.Files, "big.bin")));
         Assert.False(File.Exists(Path.Combine(sftp.Files, "글.tmp")));
+    }
+}
+
+public sealed class TrayTests : DriveTests
+{
+    [Fact]
+    public async Task A_drive_is_turned_off_when_nobody_uses_it()
+    {
+        var sftp = Serve(SftpServer.HasOpenSsh);
+        File.WriteAllText(Path.Combine(sftp.Files, "a.txt"), "a");
+        (drives.Settings.RestSeconds, drives.Settings.TraySeconds) = (3, 10);
+        var (mount, path) = await MountAsync(sftp);
+        await drives.SwitchAsync(mount.Drive, false);
+        await drives.SwitchAsync(mount.Drive, true, fromTray: true);
+        await Up();
+        // Used now and then, it stays for longer than that.
+        for (var i = 0; i < 4; i++) { await Task.Delay(4000); Assert.Equal("a", File.ReadAllText(path + "a.txt")); }
+        // Somebody works on a file, and has not saved for a while.
+        using (var open = new FileStream(path + "b.txt", FileMode.Create))
+        {
+            open.Write("half"u8);
+            await Task.Delay(13000);
+            Assert.True(mount.Drive.On);
+            open.Write(" and half"u8);
+        }
+        var watch = Stopwatch.StartNew();
+        for (; mount.Drive.On || mount.Status.State != DriveState.Off; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 25, "It stays on.");
+        Assert.InRange(watch.Elapsed.TotalSeconds, 8, 20);
+        Assert.Equal("half and half", File.ReadAllText(Path.Combine(sftp.Files, "b.txt")));
+        Assert.False(File.Exists(path + "a.txt"));
+        Assert.False(SettingsFile.Load(places.Settings).Drives.Single().Drive.On);
+
+        async Task Up() { for (var i = 0; mount.Status.State is not (DriveState.Active or DriveState.Resting); i++) { Assert.True(i < 300, mount.Status.ToString()); await Task.Delay(100); } }
+    }
+}
+
+public sealed class LimitTests : DriveTests
+{
+    [Fact]
+    public async Task The_setting_says_when_a_drive_is_turned_off_and_may_say_never()
+    {
+        (drives.Settings.RestSeconds, drives.Settings.TraySeconds) = (3, 10);
+        drives.OffAfter(0);
+        var (mount, _) = await MountAsync(Serve(SftpServer.HasOpenSsh));
+        await Task.Delay(13000);
+        await mount.RefreshAsync();
+        Assert.Equal((true, DriveState.Resting), (mount.Drive.On, mount.Status.State));
+        // Another choice counts at once.
+        drives.Settings.IdleSeconds = 10;
+        for (var watch = Stopwatch.StartNew(); mount.Drive.On; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < 5, "It stays on.");
+        await Until(() => mount.Status.State == DriveState.Off, mount);
     }
 }
 

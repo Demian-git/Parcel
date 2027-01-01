@@ -34,13 +34,15 @@ public sealed class Drives : IAsyncDisposable
     {
         var mount = new DriveMount(rclone, places, Settings, server, drive) { Started = started };
         mount.Changed += () => Changed?.Invoke();
+        mount.Unused += () => { if (drive.On) _ = SwitchAsync(drive, false); };
         mounts[drive.Id] = mount;
     }
 
     void Add(Server server, Forward forward)
     {
         if (!links.TryGetValue(server.Id, out var link)) links[server.Id] = link = new SharedLink(server, Settings);
-        var mount = new ForwardMount(link, forward);
+        var mount = new ForwardMount(link, forward, Settings);
+        mount.Unused += () => { if (forward.On) _ = SwitchAsync(forward, false); };
         mount.Changed += () => Changed?.Invoke();
         forwards[forward.Id] = mount;
     }
@@ -67,17 +69,11 @@ public sealed class Drives : IAsyncDisposable
         foreach (var forward in forwards.Values) forward.TryNow();
     }
 
-    /// <summary>How long a connection may lie unused. Drives that are on start over with it, but for those from the tray, which have their own.</summary>
-    public async Task IdleAsync(int seconds)
+    /// <summary>How long drives and ports stay on when nobody uses them.</summary>
+    public void OffAfter(int seconds)
     {
-        if (Settings.IdleSeconds == seconds) return;
         Settings.IdleSeconds = seconds;
         Save();
-        foreach (var link in links.Values) link.Recount();
-        var on = mounts.Values.Where(m => m.Drive is { On: true, FromTray: false }).ToList();
-        await Task.WhenAll(on.Select(m => m.StopAsync()));
-        foreach (var mount in on.Where(m => m.Drive.On && mounts.ContainsValue(m))) mount.Start();
-        Changed?.Invoke();
     }
 
     public Task RefreshAsync() => Task.WhenAll(mounts.Values.Select(m => m.RefreshAsync()));

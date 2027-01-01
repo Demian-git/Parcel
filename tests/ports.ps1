@@ -9,7 +9,7 @@ $hostKey = ((Get-Content C:\ProgramData\ssh\ssh_host_ed25519_key.pub) -split ' '
 $big = New-Object byte[] 50MB; [Random]::new(1).NextBytes($big); [IO.File]::WriteAllBytes("$root\web\big", $big)
 $web = Start-Process python "-m http.server 18080 --bind 127.0.0.1 --directory `"$root\web`"" -PassThru -WindowStyle Hidden
 # 5985 is kept by Windows itself: the app has to live with a port it cannot get.
-@{ idleSeconds = 20; servers = @(@{ id = "s1"; name = "이 PC"; host = "127.0.0.1"; port = 22; user = $env:USERNAME; keyFile = "$root\key"; hostKeys = $hostKey; drives = @()
+@{ restSeconds = 20; servers = @(@{ id = "s1"; name = "이 PC"; host = "127.0.0.1"; port = 22; user = $env:USERNAME; keyFile = "$root\key"; hostKeys = $hostKey; drives = @()
    forwards = @(@{ id = "f1"; name = "웹"; remote = 18080; local = 28080; on = $true }, @{ id = "f2"; name = ""; remote = 18080; local = 5985; on = $true }) }) } |
   ConvertTo-Json -Depth 6 | Set-Content "$root/home/settings.json" -Encoding utf8NoBOM
 $env:PARCEL_HOME = "$root\home"

@@ -5,6 +5,13 @@ using Parcel.Core;
 
 namespace Parcel.Tests;
 
+static class Threads
+{
+    /// <summary>Tests run side by side, and looking into a drive blocks a thread. Short of threads, what has a time limit is late.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Enough() => ThreadPool.SetMinThreads(100, 100);
+}
+
 /// <summary>
 /// A real SFTP server on this PC with a folder of its own: OpenSSH where it is installed, or the one inside rclone,
 /// which knows no free space and has the folder as its root.

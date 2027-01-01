@@ -56,6 +56,12 @@ public sealed class PartsTests : IDisposable
         File.WriteAllText(path, File.ReadAllText(path).Replace("{\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\"").Replace("{\r\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\""));
         Assert.Contains("86400", File.ReadAllText(path));
         Assert.Single(SettingsFile.Load(path).Drives);
+        // What was the time until the connection closed is now the time until it is turned off: not within seconds.
+        foreach (var (before, after) in new[] { (20, 600), (0, 0), (3600, 3600) })
+        {
+            File.WriteAllText(path, $$"""{"idleSeconds":{{before}}}""");
+            Assert.Equal(after, SettingsFile.Load(path).IdleSeconds);
+        }
         File.WriteAllText(path, "{ no");
         Assert.Empty(SettingsFile.Load(path).Servers);
         Assert.Equal("{ no", File.ReadAllText(path + ".broken"));

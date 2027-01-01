@@ -24,7 +24,7 @@ public sealed record ForwardStatus(ForwardState State, Trouble? Trouble = null);
 
 /// <summary>
 /// The one SSH connection all ports of a server share. It is made when a program on this PC wants something,
-/// and ends when nobody has used it for the time in the settings.
+/// and ends when nobody has used it for a while.
 /// </summary>
 sealed class SharedLink(Server server, Settings settings) : IDisposable
 {
@@ -87,7 +87,7 @@ sealed class SharedLink(Server server, Settings settings) : IDisposable
         used += more;
         rest?.Dispose();
         rest = null;
-        if (used == 0 && link is { } idle && settings.IdleSeconds > 0) rest = new Timer(_ => { lock (gate) { if (used > 0) return; } Drop(idle); }, null, TimeSpan.FromSeconds(settings.IdleSeconds), Timeout.InfiniteTimeSpan);
+        if (used == 0 && link is { } idle) rest = new Timer(_ => { lock (gate) { if (used > 0) return; } Drop(idle); }, null, TimeSpan.FromSeconds(settings.Rest), Timeout.InfiniteTimeSpan);
     }
 
     void Give(SshLink from) { lock (gate) if (from == link) Count(-1); }
@@ -97,9 +97,6 @@ sealed class SharedLink(Server server, Settings settings) : IDisposable
         lock (gate) if (which == link) (link, used) = (null, 0);
         which.Dispose();
     }
-
-    /// <summary>The time in the settings is another one now.</summary>
-    public void Recount() { lock (gate) Count(0); }
 
     /// <summary>The network changed. A connection nobody uses is not worth finding out whether it still works.</summary>
     public void Refresh()
@@ -140,18 +137,23 @@ sealed class SharedLink(Server server, Settings settings) : IDisposable
 public sealed class ForwardMount : IAsyncDisposable
 {
     readonly SharedLink link;
+    readonly Settings settings;
     readonly Lock gate = new();
     CancellationTokenSource? stop;
     Task loop = Task.CompletedTask;
     TaskCompletionSource again = new();
     int open;
+    /// <summary>When the last program was done with it.</summary>
+    long used;
     volatile ForwardStatus status = new(ForwardState.Off);
 
-    internal ForwardMount(SharedLink link, Forward forward) => (this.link, Forward) = (link, forward);
+    internal ForwardMount(SharedLink link, Forward forward, Settings settings) => (this.link, Forward, this.settings) = (link, forward, settings);
 
     public Forward Forward { get; }
     public ForwardStatus Status => status;
     public event Action? Changed;
+    /// <summary>Nobody used it for as long as it may stay on then.</summary>
+    public event Action? Unused;
 
     public void Start()
     {
@@ -194,7 +196,8 @@ public sealed class ForwardMount : IAsyncDisposable
                 if (trouble is null)
                 {
                     Set(new ForwardStatus(ForwardState.Ready));
-                    await Task.WhenAll(doors.Select(d => AcceptAsync(d, ct)));
+                    lock (gate) used = Environment.TickCount64;
+                    await Task.WhenAll(doors.Select(d => AcceptAsync(d, ct)).Append(WatchAsync(ct)));
                 }
                 else
                 {
@@ -239,6 +242,17 @@ public sealed class ForwardMount : IAsyncDisposable
     /// <summary>Whether a program on this PC answers there already. Windows would let two share it.</summary>
     public static bool Taken(int port) => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
         .Any(l => l.Port == port && (IPAddress.IsLoopback(l.Address) || l.Address.Equals(IPAddress.Any) || l.Address.Equals(IPAddress.IPv6Any)));
+
+    async Task WatchAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(settings.Rest / 6.0, 0.5, 10)), ct);
+            lock (gate) if (open > 0 || settings.IdleSeconds is var limit && (limit == 0 || Environment.TickCount64 - used < limit * 1000L)) continue;
+            _ = Task.Run(() => Unused?.Invoke(), CancellationToken.None);
+            return;
+        }
+    }
 
     async Task AcceptAsync(TcpListener door, CancellationToken ct)
     {
@@ -317,7 +331,7 @@ public sealed class ForwardMount : IAsyncDisposable
     void Count(int more, Trouble? trouble = null)
     {
         int now;
-        lock (gate) now = open += more;
+        lock (gate) (now, used) = (open += more, Environment.TickCount64);
         if (more < 0 && status.State is ForwardState.Ready or ForwardState.Active && (now == 0 || trouble is not null))
             Set(new ForwardStatus(now == 0 ? ForwardState.Ready : ForwardState.Active, trouble ?? status.Trouble));
     }

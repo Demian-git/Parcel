@@ -277,6 +277,8 @@ public sealed class DoorRoomTests : RoomTests
             if (card.Contains("나리")) await Until(() => a.Peers.Any(p => p.Name == "나리"), "the one good card");
             else { await Task.Delay(150); Assert.Empty(a.Peers); }
             await Wire.SendAsync(stream, new Note { Kind = "leave" });
+            // As the app does: the server hangs up when it has read the goodbye. Cut off with something unread, Windows drops it.
+            try { while (true) await Wire.ReadAsync(stream).WaitAsync(TimeSpan.FromSeconds(10)); } catch (IOException) { }
         }
         await Until(() => a.Peers.Length == 0, "gone again");
         Assert.Equal(RoomState.In, a.State);

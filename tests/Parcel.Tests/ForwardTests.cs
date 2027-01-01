@@ -116,6 +116,20 @@ public sealed class ForwardTests : DriveTests
         for (var watch = Stopwatch.StartNew(); Links(sshd) > 0; await Task.Delay(100)) Assert.True(watch.Elapsed.TotalSeconds < SftpServer.Idle * 3, "The connection stays open.");
         Assert.Equal(3, (await SayAsync(mount.Forward.Local, [])).Length);
 
+        // Unused for longer, it is turned off. A connection that is open is use.
+        drives.Settings.IdleSeconds = 4;
+        using (var quiet = new TcpClient("127.0.0.1", mount.Forward.Local))
+        {
+            await Task.Delay(6000);
+            Assert.True(mount.Forward.On);
+        }
+        await Is(mount, s => s.State == ForwardState.Off, 8);
+        Assert.False(SettingsFile.Load(places.Settings).Servers.Single().Forwards.Single().On);
+        Assert.False(ForwardMount.Taken(mount.Forward.Local));
+        drives.Settings.IdleSeconds = 1800;
+        await drives.SwitchAsync(mount.Forward, true);
+        await Is(mount, s => s.State == ForwardState.Ready);
+
         // The server starts again: what was open is gone, and the next try works.
         sshd.Stop();
         sshd.Again();
