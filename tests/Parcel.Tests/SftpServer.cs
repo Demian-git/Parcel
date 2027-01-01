@@ -28,6 +28,8 @@ public sealed class SftpServer : IDisposable
     public string Allowed => allowed;
     Process process;
     readonly bool open;
+    /// <summary>Lets every account of this computer in, with the one key.</summary>
+    readonly bool root;
     public string Home { get; } = Directory.CreateTempSubdirectory("parcel-test-").FullName;
     /// <summary>The folder the drives show, on this PC's own disk.</summary>
     public string Files { get; }
@@ -37,9 +39,9 @@ public sealed class SftpServer : IDisposable
     public string HostKeyFile { get; }
     public int Port { get; }
 
-    public SftpServer(bool openSsh, string? hostKey = null, int port = 0)
+    public SftpServer(bool openSsh, string? hostKey = null, int port = 0, bool root = false)
     {
-        open = openSsh;
+        (open, this.root) = (openSsh, root);
         Files = Directory.CreateDirectory(Path.Combine(Home, "files")).FullName;
         Key = KeyFiles.Create(Path.Combine(Home, "keys"));
         HostKeyFile = hostKey ?? KeyFiles.Create(Path.Combine(Home, "host"));
@@ -52,7 +54,8 @@ public sealed class SftpServer : IDisposable
     /// <summary>The server goes away, its files stay.</summary>
     public void Stop()
     {
-        process.Kill(entireProcessTree: true);
+        if (root) Process.Start("sudo", ["-n", "pkill", "-f", Path.Combine(Home, "sshd.conf")])!.WaitForExit();
+        else process.Kill(entireProcessTree: true);
         process.WaitForExit();
         process.Dispose();
     }
@@ -77,7 +80,13 @@ public sealed class SftpServer : IDisposable
                 Subsystem sftp internal-sftp
                 SetEnv PARCEL_ROOM_KEYS={allowed}
                 """);
-            process = Process.Start(new ProcessStartInfo("/usr/sbin/sshd", ["-D", "-e", "-f", config]) { RedirectStandardError = true })!;
+            if (root && !OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(Home, (UnixFileMode)0b111_101_101);
+                File.SetUnixFileMode(allowed, (UnixFileMode)0b110_100_100);
+            }
+            string[] command = [.. root ? ["sudo", "-n"] : Array.Empty<string>(), "/usr/sbin/sshd", "-D", "-e", "-f", config];
+            process = Process.Start(new ProcessStartInfo(command[0], command[1..]) { RedirectStandardError = true })!;
         }
         else
             // Without a memory of its own: a real server shows at once what was put into its folder.

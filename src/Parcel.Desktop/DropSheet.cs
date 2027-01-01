@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -14,12 +16,15 @@ namespace Parcel.Desktop;
 
 /// <summary>
 /// Lies over the whole window while files or folders are dragged across it, as long as there is a room: a large field for each place
-/// they can go to, all in sight at once, as nobody can scroll with something in hand.
+/// they can go to, all in sight at once, as nobody can scroll with something in hand. Files that were copied and are pasted here
+/// bring it up as well, and then a field is clicked.
 /// </summary>
 sealed class DropSheet : Border
 {
     readonly MainWindow window;
     readonly List<Field> fields = [];
+    /// <summary>What was pasted and waits for its place.</summary>
+    List<string>? pasted;
     /// <summary>Leaving one control for another looks like leaving the window, until the next move.</summary>
     readonly DispatcherTimer left = new() { Interval = TimeSpan.FromMilliseconds(150) };
 
@@ -45,6 +50,49 @@ sealed class DropSheet : Border
             window.GoRoom();
             await field.Take(paths);
         });
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        // Fields for text take a paste for themselves.
+        window.KeyDown += async (_, e) =>
+        {
+            if (e.Handled || Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste.Any(g => g.Matches(e)) != true) return;
+            e.Handled = true;
+            await PasteAsync();
+        };
+        // Before the page, which Escape would leave.
+        window.AddHandler(KeyDownEvent, (_, e) => { if (pasted is not null && e.Key == Key.Escape) { Hide(); e.Handled = true; } }, RoutingStrategies.Tunnel);
+    }
+
+    async Task PasteAsync()
+    {
+        if (window.Rooms.Room is null || window.Clipboard is not { } clipboard) return;
+        List<string> paths;
+        try { paths = [.. (await clipboard.TryGetFilesAsync() ?? []).Select(i => i.TryGetLocalPath()).OfType<string>()]; }
+        // Another program has the clipboard open.
+        catch (Exception e) when (e is TimeoutException or System.Runtime.InteropServices.ExternalException) { return; }
+        if (paths.Count == 0 || window.Rooms.Room is not { } room) return;
+        pasted = paths;
+        Fill(room, $"{System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(paths[0]))}{(paths.Count > 1 ? $" 외 {paths.Count - 1}개" : "")} · 보낼 곳을 누르세요. 그만두려면 Esc를 누르세요.");
+        foreach (var field in fields)
+        {
+            (field.Focusable, field.Cursor) = (true, new Cursor(StandardCursorType.Hand));
+            field.PointerEntered += (_, _) => field.Focus();
+            field.GotFocus += (_, _) => field.Light(true);
+            field.LostFocus += (_, _) => field.Light(false);
+            field.PointerPressed += async (_, e) => { if (e.GetCurrentPoint(field).Properties.IsLeftButtonPressed) { e.Handled = true; await ChooseAsync(field); } };
+            field.KeyDown += async (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; await ChooseAsync(field); } };
+        }
+        IsVisible = true;
+        window.UpdateLayout();
+        fields[0].Focus();
+
+        async Task ChooseAsync(Field field)
+        {
+            var there = window.Rooms.Room == room;
+            Hide();
+            if (!there) return;
+            window.GoRoom();
+            await field.Take(paths);
+        }
     }
 
     /// <summary>Shows the fields, and gives the one under the pointer.</summary>
@@ -52,9 +100,10 @@ sealed class DropSheet : Border
     {
         left.Stop();
         if (window.Rooms.Room is not { } room || !e.DataTransfer.Contains(DataFormat.File)) { Hide(); return null; }
-        if (!IsVisible)
+        if (!IsVisible || pasted is not null)
         {
-            Fill(room);
+            pasted = null;
+            Fill(room, "원하는 칸에 놓으세요.");
             IsVisible = true;
             window.UpdateLayout();
         }
@@ -66,10 +115,10 @@ sealed class DropSheet : Border
     void Hide()
     {
         left.Stop();
-        IsVisible = false;
+        (IsVisible, pasted) = (false, null);
     }
 
-    void Fill(Room room)
+    void Fill(Room room, string how)
     {
         fields.Clear();
         var peers = room.Peers;
@@ -78,7 +127,7 @@ sealed class DropSheet : Border
         foreach (var peer in peers) Add(people, RoomPage.Initial(peer.Name), peer.Name, "바로 보내기", paths => room.OfferAsync([peer], paths));
         var shelf = new Panel();
         Add(shelf, HomePage.Icon("IconServer"), "방에 올려 두기", $"방에 있는 누구나 {RoomPage.Text(window.KeepFor)} 동안 받을 수 있습니다", paths => room.LeaveAsync(paths, window.KeepFor));
-        var title = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 16), Children = { new TextBlock { Classes = { "h2" }, Text = "어디로 보낼까요?" }, new TextBlock { Classes = { "small" }, Text = "원하는 칸에 놓으세요." } } };
+        var title = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 16), Children = { new TextBlock { Classes = { "h2" }, Text = "어디로 보낼까요?" }, new TextBlock { Classes = { "small" }, Text = how, TextTrimming = TextTrimming.CharacterEllipsis } } };
         // Alone, there is only the one place.
         var grid = new Grid { RowDefinitions = new(peers.Length > 0 ? "Auto,2*,12,*" : "Auto,0,0,*"), Children = { title, people, shelf } };
         Grid.SetRow(people, 1);

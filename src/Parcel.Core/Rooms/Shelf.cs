@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Parcel.Core.Rooms;
 
-/// <summary>What a file on the server is. Sealed: the server sees none of it, and the key least of all.</summary>
+/// <summary>What a file on the server is. Sealed with the room's key.</summary>
 public sealed class Label
 {
     public required string Name { get; set; }
@@ -71,16 +71,17 @@ public sealed partial class Room
         try
         {
             using var soon = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            await using var stream = await AskAsync(new Note { Kind = "drop", Room = room, Id = left.Id, Secret = secret }, soon.Token);
+            await using var stream = await AskAsync(_ => new Note { Kind = "drop", Id = left.Id, Secret = secret }, soon.Token);
             await Wire.ReadAsync(stream, soon.Token);
         }
         catch (Exception e) when (e is IOException or SocketException or InvalidDataException or OperationCanceledException) { }
     }
 
-    async Task<Stream> AskAsync(Note note, CancellationToken ct)
+    /// <param name="note">What to ask, made with the key of the server that answers.</param>
+    async Task<Stream> AskAsync(Func<byte[], Note> note, CancellationToken ct)
     {
         var stream = await door.OpenAsync(0, ct);
-        try { await Wire.ReadAsync(stream, ct); await Wire.SendAsync(stream, note, ct); return stream; }
+        try { var hello = await Wire.ReadAsync(stream, ct); await Wire.SendAsync(stream, note(hello.Key ?? key), ct); return stream; }
         catch { await stream.DisposeAsync(); throw; }
     }
 
@@ -106,7 +107,7 @@ public sealed partial class Room
     {
         var secretKey = RandomNumberGenerator.GetBytes(32);
         var label = new Label { Name = t.Name, By = name, Files = t.Files, Total = t.Total, Key = secretKey };
-        var blob = Seal.Close(key, JsonSerializer.SerializeToUtf8Bytes(label, RoomJson.Default.Label), "shelf " + t.Id);
+        var text = JsonSerializer.SerializeToUtf8Bytes(label, RoomJson.Default.Label);
         var size = Plan(items).Sum(p => Tunnel.SizeOf(p.Size));
         try
         {
@@ -119,7 +120,7 @@ public sealed partial class Room
 
         async Task<string?> OnceAsync()
         {
-            await using var stream = await AskAsync(new Note { Kind = "put", Room = room, Id = t.Id, Secret = secret, Blob = blob, Size = size, Seconds = (long)time.TotalSeconds }, ct);
+            await using var stream = await AskAsync(now => new Note { Kind = "put", Id = t.Id, Secret = secret, Blob = Seal.Close(now, text, "shelf " + t.Id), Size = size, Seconds = (long)time.TotalSeconds }, ct);
             var ready = await Wire.ReadAsync(stream, ct);
             if (ready.Kind == "stored") return null;
             if (ready.Kind != "ready") return ready.Why switch
@@ -179,7 +180,7 @@ public sealed partial class Room
 
         async Task<string?> OnceAsync()
         {
-            await using var stream = await AskAsync(new Note { Kind = "get", Room = room, Id = left.Id, At = at }, ct);
+            await using var stream = await AskAsync(_ => new Note { Kind = "get", Id = left.Id, At = at }, ct);
             if ((await Wire.ReadAsync(stream, ct)).Kind != "here") return "시간이 지났거나 올린 사람이 지웠습니다.";
             lock (gate) if (!t.Over) t.State = TransferState.Running;
             Tell();

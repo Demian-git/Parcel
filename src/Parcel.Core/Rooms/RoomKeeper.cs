@@ -2,78 +2,59 @@ using System.Security.Cryptography;
 
 namespace Parcel.Core.Rooms;
 
-/// <summary>What is remembered about rooms. All of it was typed by the user or came from a room.</summary>
+/// <summary>What is remembered about rooms. All of it was typed or chosen by the user.</summary>
 public sealed class RoomSettings
 {
     public string Name { get; set; } = "";
-    /// <summary>The server the last room was made on.</summary>
+    /// <summary>The server whose room was entered last.</summary>
     public string? Server { get; set; }
     /// <summary>Makes this PC the same member when it comes back to a room.</summary>
     public string? Device { get; set; }
-    /// <summary>The room this PC is in, entered again at the next start.</summary>
-    public string? Invite { get; set; }
+    /// <summary>It was not left, and is entered again at the next start.</summary>
+    public bool Inside { get; set; }
 }
 
-/// <summary>The one room this PC is in, until the user leaves it.</summary>
+/// <summary>The one room this PC is in, until the user leaves it. Each server has one, for all who can log in there.</summary>
 public sealed class RoomKeeper(Settings settings, Action save, string downloads, RoomHost host) : IAsyncDisposable
 {
     readonly CancellationTokenSource stop = new();
     CancellationTokenSource? returning;
 
     /// <summary>For tests, where no SSH server is.</summary>
-    internal (Func<Server, Invite, Task> Open, Func<Invite, IDoor> Door)? Instead { get; set; }
+    internal (Func<Server, Task> Prepare, Func<Server, IDoor> Door)? Instead { get; set; }
 
     public RoomSettings Settings => settings.Room;
     public Room? Room { get; private set; }
-    /// <summary>The room that is tried again and again after a start.</summary>
-    public string? Returning => returning is null ? null : Settings.Invite;
+    /// <summary>The server of the room this PC is in, or is on its way back to.</summary>
+    public Server? Server { get; private set; }
+    /// <summary>The room is tried again and again after a start.</summary>
+    public bool Returning => returning is not null;
     public string? Trouble { get; private set; }
     public event Action? Changed;
     public event Action<Transfer>? Offered;
 
-    /// <summary>Opens a new room. Null when that worked, else what to tell.</summary>
-    public async Task<string?> OpenAsync(Server server, string name)
+    /// <summary>Goes into the server's room. Null when that worked, else what to tell.</summary>
+    public async Task<string?> EnterAsync(Server server, string name)
     {
-        var invite = Invite.New(server.User, server.Host, server.Port);
-        try { await Task.Run(() => Instead is { } other ? other.Open(server, invite) : host.OpenAsync(server, invite)); }
+        try { await GoInAsync(server, name.Trim(), default); }
         catch (InvalidOperationException e) { return e.Message; }
-        Settings.Server = server.Id;
-        try { await GoInAsync(invite, name.Trim(), default); }
-        catch (RefusedException) { return "방은 만들었지만 서버가 초대 키를 받아 주지 않습니다. 서버의 sshd 설정에서 AuthorizedKeysFile과 PubkeyAuthentication을 확인하세요."; }
-        catch (InvalidOperationException e) { return e.Message; }
-        Keep(invite, name);
-        return null;
-    }
-
-    public async Task<string?> JoinAsync(string text, string name) =>
-        Invite.Parse(text) is { } invite ? await EnterAsync(invite, name) : "초대를 확인하세요. 사용자@주소/XXXX-XXXX-XXXX 모양입니다.";
-
-    async Task<string?> EnterAsync(Invite invite, string name)
-    {
-        try { await GoInAsync(invite, name.Trim(), default); }
-        catch (RefusedException e) { return e.Message == SshDoor.NoRoom ? "그런 방이 없습니다. 초대를 다시 확인하세요. 하루 넘게 아무도 없던 방은 사라집니다." : e.Message; }
-        catch (InvalidOperationException e) { return e.Message; }
-        Keep(invite, name);
-        return null;
-    }
-
-    void Keep(Invite invite, string name)
-    {
-        (Settings.Name, Settings.Invite) = (name.Trim(), invite.ToString());
+        (Settings.Name, Settings.Server, Settings.Inside) = (name.Trim(), server.Id, true);
         save();
+        return null;
     }
 
-    async Task GoInAsync(Invite invite, string name, CancellationToken ct)
+    async Task GoInAsync(Server server, string name, CancellationToken ct)
     {
         if (Secret.Reveal(Settings.Device) is not { } device)
         {
             device = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             Settings.Device = Secret.Protect(device);
         }
-        var room = await Room.EnterAsync(invite, name, downloads, Convert.FromHexString(device), Instead?.Door(invite), ct: ct);
+        await Task.Run(() => Instead is { } other ? other.Prepare(server) : host.PrepareAsync(server, ct), ct);
+        var room = await Room.EnterAsync(Instead?.Door(server) ?? host.Door(server), $"{server.Host}:{server.Port}", name, downloads, Convert.FromHexString(device), ct: ct);
         room.Changed += () => Changed?.Invoke();
         room.Offered += t => Offered?.Invoke(t);
-        (Room, Trouble) = (room, null);
+        (Room, Server, Trouble) = (room, server, null);
         Changed?.Invoke();
         // What was offered before anybody listened here.
         foreach (var t in room.Transfers.Where(t => t is { Outgoing: false, State: TransferState.Offered })) Offered?.Invoke(t);
@@ -82,15 +63,17 @@ public sealed class RoomKeeper(Settings settings, Action save, string downloads,
     /// <summary>Back into the room of last time, as soon as its server answers.</summary>
     public async Task ReturnAsync()
     {
-        if (Settings.Invite is null || Invite.Parse(Settings.Invite) is not { } invite || Room is not null) return;
+        if (!Settings.Inside || settings.Servers.FirstOrDefault(s => s.Id == Settings.Server) is not { } server || Room is not null) return;
         var trying = returning = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        Server = server;
         Changed?.Invoke();
         try
         {
             for (var refused = 0; ;)
             {
-                try { await GoInAsync(invite, Settings.Name, trying.Token); break; }
-                catch (RefusedException) when (++refused == 3) { (Trouble, Settings.Invite) = ("지난번 방은 사라졌습니다. 하루 넘게 아무도 없던 방은 사라집니다.", null); save(); break; }
+                try { await GoInAsync(server, Settings.Name, trying.Token); break; }
+                // It will not change by itself, and servers lock out who knocks too often.
+                catch (RefusedException e) when (++refused == 3) { (Trouble, Settings.Inside) = (e.Message, false); save(); break; }
                 catch (InvalidOperationException e) { Trouble = e.Message; }
                 Changed?.Invoke();
                 await Task.Delay(TimeSpan.FromSeconds(15), trying.Token);
@@ -103,7 +86,7 @@ public sealed class RoomKeeper(Settings settings, Action save, string downloads,
     public async Task LeaveAsync()
     {
         returning?.Cancel();
-        (var room, Room, Trouble, Settings.Invite) = (Room, null, null, null);
+        (var room, Room, Server, Trouble, Settings.Inside) = (Room, null, null, null, false);
         save();
         Changed?.Invoke();
         if (room is not null) await room.DisposeAsync();

@@ -12,7 +12,7 @@ public sealed class Call
     public required byte[] Meeting { get; set; }
     /// <summary>False: the answer to a call.</summary>
     public bool First { get; set; }
-    /// <summary>A key made for this meeting only: what was sent stays unreadable even for those who learn the code later.</summary>
+    /// <summary>A key made for this meeting only: what was sent stays unreadable even for those who learn the room's key later.</summary>
     public required byte[] Key { get; set; }
     public required string[] Ends { get; set; }
     public string? Token { get; set; }

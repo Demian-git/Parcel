@@ -4,17 +4,18 @@ using System.Text.Json.Serialization;
 
 namespace Parcel.Core.Rooms;
 
-/// <summary>What a room server and an app say to each other. Blobs are sealed with the room's key, which the server does not have.</summary>
+/// <summary>What a room server and an app say to each other. Blobs are sealed with the room's key, which members get from the server over SSH.</summary>
 public sealed class Note
 {
-    public const int Version = 1;
+    public const int Version = 2;
     /// <summary>The longest something may lie on a server.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromDays(30);
 
     public required string Kind { get; set; }
     /// <summary>Hello: the server's version of this protocol.</summary>
     public int Speaks { get; set; }
-    public string? Room { get; set; }
+    /// <summary>Hello: the room's key.</summary>
+    public byte[]? Key { get; set; }
     /// <summary>Join: known to this member alone. The member's id is its hash, so nobody can take the place of another.</summary>
     public byte[]? Secret { get; set; }
     public string? Id { get; set; }
@@ -32,6 +33,8 @@ public sealed class Note
     public long At { get; set; }
     /// <summary>Put: how long it stays.</summary>
     public long Seconds { get; set; }
+    /// <summary>Put: whose it is, when it comes from another account's shelf and not from a member.</summary>
+    public string? Owner { get; set; }
 
     /// <summary>A file on the server: only its size and its end are known there.</summary>
     public sealed record Lying(string Id, string Owner, byte[] Blob, long Size, long Seconds);

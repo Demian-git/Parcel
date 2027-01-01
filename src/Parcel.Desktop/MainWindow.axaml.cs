@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         home = new HomePage(this);
         ports = new PortsPage(this);
-        Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads, new RoomHost(kind => typeof(MainWindow).Assembly.GetManifestResourceStream($"parcel-room-{kind}.gz")));
+        Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads, new RoomHost(kind => typeof(MainWindow).Assembly.GetManifestResourceStream($"parcel-room-{kind}.gz"), typeof(MainWindow).Assembly.GetName().Version!));
         room = new RoomPage(this);
         All.Children.Add(new DropSheet(this));
         Link(OpenHome, "IconDrive", "드라이브");

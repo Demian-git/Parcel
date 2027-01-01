@@ -16,7 +16,12 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: 10.0.x }
       - run: ./fetch.sh && ./server.sh
+      - name: Two accounts that may not look into each other's folders
+        run: |
+          for name in parcel-a parcel-b; do sudo useradd -m -s /bin/bash -p '*' $name; sudo chmod 700 /home/$name; done
+          sudo mkdir -p /run/sshd
       - run: dotnet test tests/Parcel.Tests --filter "FullyQualifiedName~Room|FullyQualifiedName~Doors" --logger "console;verbosity=normal"
+        env: { PARCEL_ACCOUNTS: "parcel-a,parcel-b" }
   drives:
     strategy:
       fail-fast: false

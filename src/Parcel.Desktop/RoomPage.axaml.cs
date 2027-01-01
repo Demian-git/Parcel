@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -31,18 +30,9 @@ public partial class RoomPage : Page
         InitializeComponent();
         var known = window.Rooms.Settings;
         MyName.Text = known.Name;
-        Join.Click += async (_, _) => await EnterAsync(Join, () => window.Rooms.JoinAsync(InviteBox.Text ?? "", MyName.Text!));
-        Open.Click += async (_, _) => await EnterAsync(Open, () => Servers.SelectedItem is ComboBoxItem { Tag: Server server } ? window.Rooms.OpenAsync(server, MyName.Text!) : Task.FromResult<string?>("방을 만들 서버를 고르세요."));
-        InviteBox.KeyDown += (_, e) => { if (e.Key == Key.Enter && Join.IsEnabled) Join.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); };
+        Enter.Click += async (_, _) => await EnterAsync();
         StopComing.Click += async (_, _) => await window.Rooms.LeaveAsync();
         AddServer.Click += (_, _) => window.Go(new ServerPage(window, null));
-        CopyInvite.Click += async (_, _) =>
-        {
-            if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard || window.Rooms.Room is not { } room) return;
-            await clipboard.SetTextAsync(room.Invite.ToString());
-            CopyInvite.Content = "복사했습니다";
-            DispatcherTimer.RunOnce(() => CopyInvite.Content = "초대 복사", TimeSpan.FromSeconds(2));
-        };
         Leave.Click += async (_, _) =>
         {
             // What is under way would break off.
@@ -64,19 +54,18 @@ public partial class RoomPage : Page
 
     public RoomPage() : this(new MainWindow()) { }
 
-    async Task EnterAsync(Button button, Func<Task<string?>> go)
+    async Task EnterAsync()
     {
-        string? trouble = null;
+        string? trouble;
         if (string.IsNullOrWhiteSpace(MyName.Text)) { trouble = "내 이름을 입력하세요."; MyName.Focus(); }
+        else if (Servers.SelectedItem is not ComboBoxItem { Tag: Server server }) trouble = "서버를 고르세요.";
         else
         {
             busy = true;
-            Problem.IsVisible = Join.IsEnabled = Open.IsEnabled = false;
-            var said = button.Content;
-            button.Content = "연결하는 중";
-            trouble = await go();
-            (button.Content, Join.IsEnabled, Open.IsEnabled, busy) = (said, true, true, false);
-            if (trouble is null) InviteBox.Text = "";
+            Problem.IsVisible = Enter.IsEnabled = false;
+            Enter.Content = "연결하는 중";
+            trouble = await window.Rooms.EnterAsync(server, MyName.Text);
+            (Enter.Content, Enter.IsEnabled, busy) = ("들어가기", true, false);
         }
         (ProblemText.Text, Problem.IsVisible) = (trouble, trouble is not null);
         Refresh();
@@ -91,16 +80,16 @@ public partial class RoomPage : Page
         if (room is null)
         {
             var back = keeper.Returning;
-            (Coming.IsVisible, Forms.IsVisible) = (back is not null, back is null);
-            ComingText.Text = $"지난번 방에 다시 들어가는 중입니다. {keeper.Trouble}";
-            if (back is null && !busy && keeper.Trouble is { } trouble) (ProblemText.Text, Problem.IsVisible) = (trouble, true);
+            (Coming.IsVisible, Forms.IsVisible) = (back, !back);
+            ComingText.Text = $"{keeper.Server?.Title}의 방에 다시 들어가는 중입니다. {keeper.Trouble}";
+            if (!back && !busy && keeper.Trouble is { } trouble) (ProblemText.Text, Problem.IsVisible) = (trouble, true);
             ShowServers();
             return;
         }
         Problem.IsVisible = false;
         Lost.IsVisible = room.State == RoomState.Lost;
         LostText.Text = $"{room.Trouble} 다시 시도하고 있습니다. 이미 연결된 사람과는 계속 주고받을 수 있습니다.";
-        InviteText.Text = room.Invite.ToString();
+        if (keeper.Server is { } server) (Where.Text, WhereNote.Text) = ($"{server.Title}의 방", server.Address);
         var (peers, transfers, shelf) = (room.Peers, room.Transfers.OrderBy(t => t is { Outgoing: false, State: TransferState.Offered } ? 0 : t.Over ? 2 : 1).ToArray(), room.Shelf);
         if (transfers.All(t => t.Over)) { Leave.Classes.Remove("danger"); Leave.Content = "나가기"; }
 
@@ -112,7 +101,7 @@ public partial class RoomPage : Page
         Alone.IsVisible = peers.Length == 0;
     }
 
-    /// <summary>A room can be made on any server that is in Parcel already.</summary>
+    /// <summary>Each server that is in Parcel has a room.</summary>
     void ShowServers()
     {
         var servers = window.Drives.Settings.Servers;
@@ -120,8 +109,8 @@ public partial class RoomPage : Page
         if (now == listed) return;
         listed = now;
         var any = servers.Count > 0;
-        (Servers.IsVisible, Open.IsVisible, AddServer.IsVisible) = (any, any, !any);
-        NewNote.Text = any ? "고른 서버가 서로를 이어 줍니다. 앱이 SSH로 들어가 준비하므로 서버에서 할 일은 없습니다." : "서로를 이어 줄 64비트 리눅스 서버가 필요합니다. SSH로 들어갈 수 있는 서버를 추가하세요.";
+        (Servers.IsVisible, Enter.IsVisible, AddServer.IsVisible) = (any, any, !any);
+        ServerNote.Text = any ? "같은 서버를 고른 사람끼리 만납니다. 서버 계정은 서로 달라도 됩니다." : "방은 64비트 리눅스 서버에서 열립니다. SSH로 들어갈 수 있는 서버를 추가하세요.";
         Servers.ItemsSource = servers.Select(s => new ComboBoxItem { Content = s.Name.Length > 0 ? $"{s.Name} ({s.Address})" : s.Address, Tag = s }).ToList();
         var last = servers.FindIndex(s => s.Id == window.Rooms.Settings.Server);
         Servers.SelectedIndex = last >= 0 ? last : servers.Count == 1 ? 0 : -1;

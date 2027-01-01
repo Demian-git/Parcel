@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -18,10 +17,9 @@ public interface IDoor
 }
 
 /// <summary>
-/// Through the server's SSH, with a key made from the invite. That key starts parcel-room for its one room and can do nothing else.
-/// The server's own key is not checked: all that goes here is sealed with the invite, which whoever stands between does not have.
+/// Through the server's SSH, as the user and with the user's own key, like a drive. It starts parcel-room there, which leads to the room.
 /// </summary>
-public sealed class SshDoor(Invite invite, Invite.Parts parts) : IDoor
+public sealed class SshDoor(Server server, string folder = RoomHost.Folder, string place = RoomHost.Place) : IDoor
 {
     /// <summary>The program's first words. What a shell says before them is skipped.</summary>
     public const string Hello = "\nPARCEL-ROOM\n";
@@ -31,11 +29,21 @@ public sealed class SshDoor(Invite invite, Invite.Parts parts) : IDoor
     {
         using var quick = CancellationTokenSource.CreateLinkedTokenSource(ct);
         quick.CancelAfter(TimeSpan.FromSeconds(15));
-        var link = await SshLink.OpenAsync(invite.Host, invite.Port, invite.User, new MadeKey(parts.Login, "invite"), null, port, quick.Token);
+        if (KeyFiles.Problem(server.KeyFile) is { } problem) throw new RefusedException(problem.Text);
+        Credential key;
+        try { key = RoomHost.Load(server.KeyFile, Secret.Reveal(server.Passphrase)); } catch (InvalidOperationException e) { throw new RefusedException(e.Message); }
+        // Once more when the program is just being replaced.
+        try { return await GoAsync(key, port, quick.Token); }
+        catch (InvalidDataException) { await Task.Delay(500, quick.Token); return await GoAsync(key, port, quick.Token); }
+    }
+
+    async Task<Stream> GoAsync(Credential key, int port, CancellationToken ct)
+    {
+        var link = await SshLink.OpenAsync(server.Host, server.Port, server.User, key, server.HostKeys, port, ct);
         try
         {
-            var stream = await link.RunAsync("parcel-room", quick.Token);
-            await SkipAsync(stream, quick.Token);
+            var stream = await link.RunAsync(RoomHost.Shell(folder, $"exec \"$D/parcel-room\" pipe {place}"), ct);
+            await SkipAsync(stream, ct);
             return stream;
         }
         catch { link.Dispose(); throw; }
@@ -250,14 +258,21 @@ sealed class SshLink : IDisposable
 }
 
 /// <summary>
-/// Opens a room on a server the user has an account on. All over SSH: the room program is put into the user's own folder there
-/// if it is missing or another one, and lets the invite's key in. Nothing is installed for the system, and no port is opened.
+/// Makes a server ready for its room. All over SSH: the room program is put into the user's own folder there if it is missing or
+/// an older one. Nothing is installed for the system, no rights are asked for, and no port is opened.
 /// </summary>
 /// <param name="program">The gzipped room program for "x64" or "arm64".</param>
-public sealed class RoomHost(Func<string, Stream?> program, string folder = "$HOME/.local/share/parcel-room")
+/// <param name="version">Of that program.</param>
+public sealed class RoomHost(Func<string, Stream?> program, Version version, string folder = RoomHost.Folder, string place = RoomHost.Place)
 {
+    public const string Folder = "$HOME/.local/share/parcel-room";
+    /// <summary>The name all accounts of a server meet under.</summary>
+    public const string Place = "parcel-room";
+
+    public IDoor Door(Server server) => new SshDoor(server, folder, place);
+
     /// <summary>Throws an InvalidOperationException that says what is wrong.</summary>
-    public async Task OpenAsync(Server server, Invite invite, CancellationToken ct = default)
+    public async Task PrepareAsync(Server server, CancellationToken ct = default)
     {
         if (KeyFiles.Problem(server.KeyFile) is { } problem) throw new InvalidOperationException(problem.Text);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -266,35 +281,25 @@ public sealed class RoomHost(Func<string, Stream?> program, string folder = "$HO
         {
             var key = Load(server.KeyFile, Secret.Reveal(server.Passphrase));
             using var link = await SshLink.OpenAsync(server.Host, server.Port, server.User, key, server.HostKeys, 0, limit.Token);
-            var (_, said, errors) = await link.AskAsync(Shell("echo; echo PARCEL $(uname -sm); sha256sum \"$D/parcel-room\" 2>/dev/null"), null, limit.Token);
-            var lines = said.Split('\n', StringSplitOptions.TrimEntries);
-            var at = Array.FindIndex(lines, l => l.StartsWith("PARCEL "));
-            if (at < 0) throw new InvalidOperationException("이 서버에서는 SSH로 프로그램을 실행할 수 없어 방을 만들 수 없습니다. " + Last(said + "\n" + errors));
-            var kind = lines[at][7..] switch { "Linux x86_64" => "x64", "Linux aarch64" => "arm64", var other => throw new InvalidOperationException($"방은 64비트 리눅스 서버에서만 만들 수 있습니다. 이 서버는 {other}입니다.") };
+            var (_, said, errors) = await link.AskAsync(Shell(folder, "echo; echo PARCEL $(uname -sm) $([ -x \"$D/parcel-room\" ] && cat \"$D/version\" 2>/dev/null)"), null, limit.Token);
+            if (said.Split('\n', StringSplitOptions.TrimEntries).FirstOrDefault(l => l.StartsWith("PARCEL "))?.Split(' ') is not [_, var system, var machine, .. var there])
+                throw new InvalidOperationException("이 서버에서는 SSH로 프로그램을 실행할 수 없어 방을 쓸 수 없습니다. " + Last(said + "\n" + errors));
+            var kind = (system, machine) switch { ("Linux", "x86_64") => "x64", ("Linux", "aarch64") => "arm64", _ => throw new InvalidOperationException($"방은 64비트 리눅스 서버에서만 쓸 수 있습니다. 이 서버는 {system} {machine}입니다.") };
+            // Others may share the account, with an older or a newer app. The newest program stays.
+            if (there is [var number] && Version.TryParse(number, out var old) && old >= version) return;
             using var packed = new MemoryStream();
             using (var source = program(kind) ?? throw new InvalidOperationException("이 앱에 방 서버가 들어 있지 않습니다.")) await source.CopyToAsync(packed, limit.Token);
-            packed.Position = 0;
-            string hash;
-            using (var plain = new GZipStream(packed, CompressionMode.Decompress, leaveOpen: true)) hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(plain, limit.Token));
-            if (!lines.Skip(at + 1).Any(l => l.StartsWith(hash)))
-            {
-                // Replaced, not written over: an older one may be running.
-                await DoAsync("umask 077; mkdir -p \"$D\" && gzip -dc > \"$D/parcel-room.new\" && chmod 700 \"$D/parcel-room.new\" && mv -f \"$D/parcel-room.new\" \"$D/parcel-room\" && \"$D/parcel-room\" renew", packed.ToArray());
-            }
-            await DoAsync($"\"$D/parcel-room\" open {invite.Secrets().Room} {invite.Secrets().LoginLine()}", null);
-
-            async Task DoAsync(string command, byte[]? input)
-            {
-                var (code, said, errors) = await link.AskAsync(Shell(command), input, limit.Token);
-                if (code != 0) throw new InvalidOperationException("서버에서 방을 준비하지 못했습니다. " + Last(errors.Trim().Length > 0 ? errors : said));
-            }
+            // Replaced, not written over: an older one may be running. And a program whose file is replaced while it starts breaks off,
+            // which could happen when two come at once, so what runs here is a file of its own.
+            var (code, answer, wrong) = await link.AskAsync(Shell(folder, $"umask 077; N=\"$D/new.$$\"; mkdir -p \"$D\" && gzip -dc > \"$N\" && chmod 700 \"$N\" && {{ ln \"$N\" \"$N.a\" 2>/dev/null || cp -p \"$N\" \"$N.a\"; }} && mv -f \"$N.a\" \"$D/parcel-room\" && echo {version} > \"$D/version\" && \"$N\" renew {place}; E=$?; rm -f \"$N\" \"$N.a\"; exit $E"), packed.ToArray(), limit.Token);
+            if (code != 0) throw new InvalidOperationException("서버에서 방을 준비하지 못했습니다. " + Last(wrong.Trim().Length > 0 ? wrong : answer));
         }
-        catch (RefusedException e) { throw new InvalidOperationException(e.Message + (e.Message == SshDoor.NoRoom ? " 서버 설정에서 사용자 이름과 비밀키를 확인하세요." : "")); }
+        catch (RefusedException e) { throw new RefusedException(e.Message + (e.Message == SshDoor.NoRoom ? " 서버 설정에서 사용자 이름과 비밀키를 확인하세요." : "")); }
         catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or InvalidDataException) { ct.ThrowIfCancellationRequested(); throw new InvalidOperationException("서버에 연결하지 못했습니다.", e); }
     }
 
     /// <summary>Whatever shell the account has.</summary>
-    string Shell(string script) => $"sh -c 'D=\"{folder}\"; {script}'";
+    internal static string Shell(string folder, string script) => $"sh -c 'D=\"{folder}\"; {script}'";
 
     static string Last(string text) => text.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
 

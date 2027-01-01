@@ -170,7 +170,12 @@ public partial class ServerPage : Page
             return;
         }
         Remove.IsEnabled = false;
-        if (await window.Drives.RemoveAsync(old!)) { window.GoHome(); return; }
+        if (await window.Drives.RemoveAsync(old!))
+        {
+            if (window.Rooms.Server == old) await window.Rooms.LeaveAsync();
+            window.GoHome();
+            return;
+        }
         Remove.IsEnabled = true;
         RemoveNote.Text = "아직 서버에 올리지 못한 파일이 있어 지우지 않았습니다. 드라이브를 켜서 다 올린 다음 지우세요.";
     }

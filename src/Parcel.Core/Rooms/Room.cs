@@ -46,14 +46,13 @@ public sealed partial class Room : IAsyncDisposable
     readonly Socket listener = Sock.Listen();
     readonly TaskCompletionSource joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
     TaskCompletionSource again = new();
-    readonly string room;
-    readonly byte[] key;
+    /// <summary>From the server, and another one when another account keeps the room.</summary>
+    volatile byte[] key = [];
     string? seen;
     Stream? server;
     readonly SemaphoreSlim turn = new(1);
     Task work = Task.CompletedTask;
 
-    public Invite Invite { get; }
     public string Me { get; }
     public RoomState State { get; private set; } = RoomState.Joining;
     /// <summary>Why it is closed or lost.</summary>
@@ -68,23 +67,21 @@ public sealed partial class Room : IAsyncDisposable
     internal bool Straight { get; init; } = true;
     int Port => ((IPEndPoint)listener.LocalEndPoint!).Port;
 
-    Room(Invite invite, string name, string downloads, byte[]? device, IDoor? door)
+    Room(IDoor door, string place, string name, string downloads, byte[]? device)
     {
         // The same PC is the same member when it comes back, and may take away what it put on the shelf.
-        secret = HMACSHA256.HashData(device ?? RandomNumberGenerator.GetBytes(32), System.Text.Encoding.ASCII.GetBytes(invite.Code))[..16];
-        (Invite, this.name, this.downloads) = (invite, name, downloads);
-        var parts = invite.Secrets();
-        (room, key, this.door) = (parts.Room, parts.Key, door ?? new SshDoor(invite, parts));
+        secret = HMACSHA256.HashData(device ?? RandomNumberGenerator.GetBytes(32), System.Text.Encoding.UTF8.GetBytes(place))[..16];
+        (this.door, this.name, this.downloads) = (door, name, downloads);
         Me = IdOf(secret);
     }
 
     public static string IdOf(byte[] secret) => Convert.ToHexStringLower(SHA256.HashData(secret).AsSpan(0, 8));
 
-    /// <summary>Goes into a room. Throws an InvalidOperationException that says what is wrong.</summary>
-    public static async Task<Room> EnterAsync(Invite invite, string name, string downloads, byte[]? device = null, IDoor? door = null, bool straight = true, CancellationToken ct = default)
+    /// <param name="place">What the server is called: this PC is another member on each.</param>
+    /// <summary>Goes into the room of a server. Throws an InvalidOperationException that says what is wrong.</summary>
+    public static async Task<Room> EnterAsync(IDoor door, string place, string name, string downloads, byte[]? device = null, bool straight = true, CancellationToken ct = default)
     {
-        // Working out the code takes a moment.
-        var made = await Task.Run(() => new Room(invite, name, downloads, device, door) { Straight = straight }, ct);
+        var made = new Room(door, place, name, downloads, device) { Straight = straight };
         made.work = Task.Run(made.StayAsync, CancellationToken.None);
         _ = Task.Run(made.ListenAsync, CancellationToken.None);
         _ = Task.Run(made.TidyAsync, CancellationToken.None);
@@ -113,14 +110,14 @@ public sealed partial class Room : IAsyncDisposable
             catch (RefusedException e)
             {
                 if (State == RoomState.Closed) return;
-                // The server said no. At the first time that is the answer; later the one who opened the room may bring it back.
+                // The server said no. At the first time that is the answer; later it may have changed its mind.
                 if (joined.TrySetException(e)) return;
                 Lost(e.Message);
             }
             catch (Exception e) when (e is IOException or SocketException or InvalidDataException or OperationCanceledException or ObjectDisposedException)
             {
                 if (stop.IsCancellationRequested || State == RoomState.Closed) break;
-                var why = e is InvalidDataException ? "서버에서 방이 열리지 않습니다. 방을 만든 사람에게 알려 주세요." : e is SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain } ? "서버 주소를 찾지 못했습니다." : "서버에 연결하지 못했습니다.";
+                var why = e is InvalidDataException ? "서버에서 방 프로그램이 대답하지 않습니다." : e is SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain } ? "서버 주소를 찾지 못했습니다." : "서버에 연결하지 못했습니다.";
                 if (joined.TrySetException(new InvalidOperationException(why))) return;
                 if (State == RoomState.In) tries = 0;
                 Lost(why);
@@ -139,10 +136,12 @@ public sealed partial class Room : IAsyncDisposable
         using var soon = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var hello = await Wire.ReadAsync(stream, soon.Token);
         if (hello.Kind != "hello") throw new InvalidDataException("Not a room server.");
-        if (hello.Speaks != Note.Version) throw new RefusedException(hello.Speaks > Note.Version ? "서버가 더 새 버전입니다. Parcel을 업데이트하세요." : "서버에 있는 방 프로그램이 옛 버전입니다. 방을 만든 사람이 새로 방을 만들면 바뀝니다.");
+        if (hello.Speaks != Note.Version) throw new RefusedException(hello.Speaks > Note.Version ? "서버가 더 새 버전입니다. Parcel을 업데이트하세요." : "서버에 있는 방 프로그램이 옛 버전입니다. 방에서 나갔다가 다시 들어오세요.");
+        if (hello.Key is not { Length: 32 } given) throw new InvalidDataException("No key.");
+        key = given;
         await Wire.SendAsync(stream, new Note
         {
-            Kind = "join", Room = room, Secret = secret,
+            Kind = "join", Secret = secret,
             Blob = Seal.Close(key, JsonSerializer.SerializeToUtf8Bytes(new Card { Name = name }, RoomJson.Default.Card), "card " + Me),
         }, soon.Token);
         var answer = await Wire.ReadAsync(stream, soon.Token);
@@ -199,7 +198,7 @@ public sealed partial class Room : IAsyncDisposable
 
     void Came(string id, byte[] blob)
     {
-        // Somebody who does not know the code cannot make this, so the server cannot put anybody in.
+        // Only who came over the server's SSH has the key to make this.
         if (id == Me || Seal.Open(key, blob, "card " + id) is not { } text || Wire.Read(text, RoomJson.Default.Card) is not { Name: not null } card) return;
         Peer peer;
         lock (gate)
@@ -310,7 +309,7 @@ public sealed partial class Room : IAsyncDisposable
             try
             {
                 await Wire.ReadAsync(stream, ct);
-                await Wire.SendAsync(stream, new Note { Kind = "relay", Room = room, Token = meeting.Token }, ct);
+                await Wire.SendAsync(stream, new Note { Kind = "relay", Token = meeting.Token }, ct);
                 if ((await Wire.ReadAsync(stream, ct)).Kind == "go") return stream;
             }
             catch { stream.Dispose(); throw; }

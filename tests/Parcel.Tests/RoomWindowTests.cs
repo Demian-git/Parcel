@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
@@ -38,7 +39,7 @@ public sealed class RoomWindowTests : RoomTests
     {
         var made = new MainWindow(new Drives(SftpServer.Rclone, places), places) { Height = 900 };
         // There is no SSH server to put the room's program on, so the test has one already.
-        made.Rooms.Instead = ((server, _) => server.Host == "nas.example.com" ? Task.CompletedTask : throw new InvalidOperationException("이 서버는 안 됩니다."), DoorOf);
+        made.Rooms.Instead = (server => server.Host == "nas.example.com" ? Task.CompletedTask : throw new InvalidOperationException("이 서버는 안 됩니다."), _ => Door);
         made.Rooms.Changed += () => Dispatcher.UIThread.Post(made.Refresh);
         made.Show();
         return made;
@@ -48,19 +49,20 @@ public sealed class RoomWindowTests : RoomTests
     public async Task Open_a_room_send_and_leave_files()
     {
         Click(Get<Button>("OpenRoom"));
-        foreach (var name in new[] { "MyName", "InviteBox" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
+        Assert.True(string.IsNullOrEmpty(Get<TextBox>("MyName").Text));
+        Assert.Equal(-1, Get<ComboBox>("Servers").SelectedIndex);
         Shot("room-1-empty");
-        Click(Get<Button>("Open"));
+        Click(Get<Button>("Enter"));
         Assert.Equal("내 이름을 입력하세요.", Get<TextBlock>("ProblemText").Text);
         Get<TextBox>("MyName").Text = "가람";
-        Click(Get<Button>("Open"));
-        await See(() => Texts().Contains("방을 만들 서버를 고르세요."));
+        Click(Get<Button>("Enter"));
+        await See(() => Texts().Contains("서버를 고르세요."));
         Get<ComboBox>("Servers").SelectedIndex = 1;
-        Click(Get<Button>("Open"));
+        Click(Get<Button>("Enter"));
         await See(() => Texts().Contains("이 서버는 안 됩니다."));
         Shot("room-2-wrong");
         Get<ComboBox>("Servers").SelectedIndex = 0;
-        Click(Get<Button>("Open"));
+        Click(Get<Button>("Enter"));
         await See(() => window.Rooms.Room is not null && Get<StackPanel>("Inside").IsVisible);
         Shot("room-3-alone");
         // Alone, what is dragged here can only be put into the room.
@@ -71,8 +73,8 @@ public sealed class RoomWindowTests : RoomTests
         Drag(RawDragEventType.DragLeave, hint, new Point(-5, -5));
         await See(() => Fields().Count == 0);
 
-        var invite = Invite.Parse(Get<SelectableTextBlock>("InviteText").Text!)!;
-        var (b, c) = (await EnterAsync(invite, "나리"), await EnterAsync(invite, "다온", straight: false));
+        Assert.Contains("집 서버의 방", Texts());
+        var (b, c) = (await EnterAsync("나리"), await EnterAsync("다온", straight: false));
         await See(() => Texts().Contains("직접 연결") && Texts().Contains("서버 거쳐서"));
         var mine = window.Rooms.Room!;
         var (film, photos) = (Make("여행 영상.mp4", 30_000_000), Make("가족 사진/1.jpg", 2_400_000));
@@ -104,6 +106,27 @@ public sealed class RoomWindowTests : RoomTests
         Drag(RawDragEventType.DragOver, words, new Point(300, 300));
         Assert.Empty(Fields());
         Assert.Equal(3, mine.Transfers.Count(t => t.Outgoing));
+        // Copied elsewhere and pasted here: the same places, to click. Escape puts it away, and text is nobody's business.
+        await window.Clipboard!.SetTextAsync("글");
+        await PasteAsync();
+        Assert.Empty(Fields());
+        var copied = await HoldAsync(Make("붙인 것.txt", 30), Path.GetDirectoryName(photos)!);
+        await window.Clipboard!.SetFilesAsync(copied.TryGetFiles()!);
+        await PasteAsync();
+        Assert.Equal(4, Fields().Count);
+        Shot("room-4-paste");
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.Empty(Fields());
+        Assert.True(Get<StackPanel>("Inside").IsEffectivelyVisible);
+        await PasteAsync();
+        var place = Fields()["나리"];
+        window.MouseMove(place);
+        window.MouseDown(place, MouseButton.Left);
+        window.MouseUp(place, MouseButton.Left);
+        await See(() => mine.Transfers.Any(t => t is { Name: "붙인 것.txt 외 1개", Peer.Name: "나리", Files: 2 }));
+        Assert.Empty(Fields());
+        Assert.Equal(4, mine.Transfers.Count(t => t.Outgoing));
+        mine.Stop(mine.Transfers.First(t => t.Name == "붙인 것.txt 외 1개"));
         // Into the room, for the time that is set there.
         Get<ComboBox>("Time").SelectedIndex = 4;
         var paper = await HoldAsync(Make("회의록.docx", 84_000));
@@ -132,7 +155,7 @@ public sealed class RoomWindowTests : RoomTests
         var second = Open();
         _ = second.Rooms.ReturnAsync();
         await See(() => second.Rooms.Room is { State: RoomState.In });
-        Assert.Equal((mine.Me, invite.ToString()), (second.Rooms.Room!.Me, second.Rooms.Room.Invite.ToString()));
+        Assert.Equal((mine.Me, "집 서버"), (second.Rooms.Room!.Me, second.Rooms.Server!.Title));
         await second.Rooms.LeaveAsync();
         second.Close();
         var third = Open();
@@ -159,6 +182,12 @@ public sealed class RoomWindowTests : RoomTests
         foreach (var path in paths)
             held.Add(DataTransferItem.CreateFile(Directory.Exists(path) ? (IStorageItem)(await window.StorageProvider.TryGetFolderFromPathAsync(path))! : (await window.StorageProvider.TryGetFileFromPathAsync(path))!));
         return held;
+    }
+
+    async Task PasteAsync()
+    {
+        window.KeyPress(Key.V, RawInputModifiers.Control, PhysicalKey.V, "v");
+        for (var i = 0; i < 5; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
     }
 
     void Drag(RawDragEventType what, IDataTransfer held, Point at)

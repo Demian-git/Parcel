@@ -13,31 +13,20 @@
         </Border>
         <StackPanel x:Name="Forms" Spacing="16">
           <Border Classes="card" Padding="20,16,20,20">
-            <StackPanel Spacing="6">
-              <TextBlock Classes="label" Text="내 이름" />
-              <TextBox x:Name="MyName" MaxLength="40" PlaceholderText="방에서 보일 이름" AutomationProperties.Name="내 이름" />
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="20,16,20,20">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="h4" Text="초대받은 방에 들어가기" />
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox x:Name="InviteBox" Classes="mono" PlaceholderText="받은 초대를 붙여 넣으세요" AutomationProperties.Name="초대" />
-                <Button x:Name="Join" Grid.Column="1" Classes="primary" Content="들어가기" Height="36" />
-              </Grid>
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="20,16,20,20">
             <StackPanel Spacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="h4" Text="새 방 만들기" />
-                <TextBlock x:Name="NewNote" Classes="small wrap" />
+              <StackPanel Spacing="6">
+                <TextBlock Classes="label" Text="내 이름" />
+                <TextBox x:Name="MyName" MaxLength="40" PlaceholderText="방에서 보일 이름" AutomationProperties.Name="내 이름" />
               </StackPanel>
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <ComboBox x:Name="Servers" Height="36" PlaceholderText="서버 고르기" AutomationProperties.Name="방을 만들 서버" />
-                <Button x:Name="Open" Grid.Column="1" Classes="primary" Content="방 만들기" Height="36" />
-                <Button x:Name="AddServer" Content="서버 추가" HorizontalAlignment="Left" />
-              </Grid>
+              <StackPanel Spacing="6">
+                <TextBlock Classes="label" Text="서버" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox x:Name="Servers" Height="36" PlaceholderText="서버 고르기" AutomationProperties.Name="서버" />
+                  <Button x:Name="Enter" Grid.Column="1" Classes="primary" Content="들어가기" Height="36" />
+                  <Button x:Name="AddServer" Content="서버 추가" HorizontalAlignment="Left" />
+                </Grid>
+                <TextBlock x:Name="ServerNote" Classes="small wrap" />
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -47,20 +36,19 @@
     <StackPanel x:Name="Inside" Spacing="16" IsVisible="False">
       <Border x:Name="Lost" Classes="notice" IsVisible="False"><TextBlock x:Name="LostText" TextWrapping="Wrap" /></Border>
       <Border Classes="card" Padding="20,14,14,14">
-        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <StackPanel Spacing="4" VerticalAlignment="Center">
-            <TextBlock Classes="small" Text="초대. 이걸 받은 사람만 들어올 수 있습니다" TextTrimming="CharacterEllipsis" />
-            <SelectableTextBlock x:Name="InviteText" Classes="mono" FontSize="15" TextWrapping="Wrap" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock x:Name="Where" Classes="h4" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="WhereNote" Classes="small" TextTrimming="CharacterEllipsis" />
           </StackPanel>
-          <Button x:Name="CopyInvite" Grid.Column="1" Classes="primary" Content="초대 복사" VerticalAlignment="Center" />
-          <Button x:Name="Leave" Grid.Column="2" Content="나가기" VerticalAlignment="Center" />
+          <Button x:Name="Leave" Grid.Column="1" Content="나가기" VerticalAlignment="Center" />
         </Grid>
       </Border>
 
       <Panel x:Name="DropHint" Height="96">
         <StackPanel Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20,0">
-          <TextBlock Classes="h4" TextAlignment="Center" TextWrapping="Wrap" Text="파일이나 폴더를 잡아서 이 창 위로 끌어오세요" />
-          <TextBlock Classes="small wrap" TextAlignment="Center" Text="놓을 곳이 나타납니다. 여러 개를 한꺼번에 놓아도 됩니다." />
+          <TextBlock Classes="h4" TextAlignment="Center" TextWrapping="Wrap" Text="파일이나 폴더를 이 창 위로 끌어오거나, 복사해서 붙여 넣으세요" />
+          <TextBlock Classes="small wrap" TextAlignment="Center" Text="보낼 곳이 나타납니다. 여러 개를 한꺼번에 보내도 됩니다. 붙여 넣기는 Ctrl+V입니다." />
         </StackPanel>
       </Panel>
 
@@ -79,7 +67,7 @@
           <Grid ColumnDefinitions="*,Auto" Margin="20,10,12,10" Height="30">
             <TextBlock Classes="h4" Text="방에 있는 사람" VerticalAlignment="Center" />
           </Grid>
-          <TextBlock x:Name="Alone" Classes="small wrap" Margin="20,0,20,18" Text="아직 혼자입니다. 초대를 복사해서 함께할 사람에게 보내세요." />
+          <TextBlock x:Name="Alone" Classes="small wrap" Margin="20,0,20,18" Text="아직 혼자입니다. 이 서버에 SSH로 들어올 수 있는 사람이 Parcel에서 같은 서버를 고르면 여기서 만납니다." />
           <StackPanel x:Name="People" />
         </StackPanel>
       </Border>
