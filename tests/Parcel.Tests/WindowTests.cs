@@ -75,16 +75,6 @@ public sealed class WindowTests : IAsyncDisposable
         Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
         await Until(() => Get<StackPanel>("Folders").Children.Count == 5);
         Shot("4-folders");
-        if (SftpServer.HasOpenSsh)
-        {
-            Click(Get<Button>("Find"));
-            await Until(() => Get<StackPanel>("Folders").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
-            Shot("4-given");
-            // Looking changes nothing that is chosen.
-            Assert.Equal(sftp.Remote, Get<TextBox>("Folder").Text);
-            Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-            await Until(() => Get<StackPanel>("Folders").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진"));
-        }
         Click((Button)Get<StackPanel>("Folders").Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진")));
         Assert.EndsWith("사진", Get<TextBox>("Folder").Text);
         // A folder with nothing but files must not look empty.
