@@ -40,6 +40,7 @@ public sealed class WindowTests : IAsyncDisposable
     public async Task A_first_server_and_drive()
     {
         foreach (var name in new[] { "사진", "영화", "문서", ".config" }) Directory.CreateDirectory(Path.Combine(sftp.Files, name));
+        foreach (var name in new[] { "메모.txt", "사진/바다.jpg", "사진/산.jpg" }) File.WriteAllText(Path.Combine(sftp.Files, name), "x");
         File.WriteAllText(Path.Combine(sftp.Files, "사진", "바다.txt"), "파도");
         window.Show();
         Shot("1-empty");
@@ -72,10 +73,15 @@ public sealed class WindowTests : IAsyncDisposable
         await Until(() => window.GetVisualDescendants().OfType<TextBox>().Any(b => b.Name == "Folder"));
         Get<TextBox>("Folder").Text = sftp.Remote;
         Get<TextBox>("Folder").RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
-        await Until(() => Get<StackPanel>("Folders").Children.Count == 4);
+        await Until(() => Get<StackPanel>("Folders").Children.Count == 5);
         Shot("4-folders");
         Click((Button)Get<StackPanel>("Folders").Children.First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "사진")));
         Assert.EndsWith("사진", Get<TextBox>("Folder").Text);
+        // A folder with nothing but files must not look empty.
+        await Until(() => Get<StackPanel>("Folders").GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "바다.jpg"));
+        Assert.Equal(3, Get<StackPanel>("Folders").Children.Count);
+        Assert.Equal("", Get<TextBlock>("ListNote").Text);
+        Shot("4b-only-files");
         Click(Get<Button>("Save"));
 
         await Until(() => drives.All.SingleOrDefault()?.Status.State is DriveState.Active or DriveState.Resting);

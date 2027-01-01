@@ -68,29 +68,33 @@ public partial class DrivePage : Page
         Up.IsEnabled = path is not ("" or "/");
         Folders.Children.Clear();
         ListNote.Text = "읽는 중";
-        List<string> folders;
+        List<string> folders, files;
         Trouble? trouble;
-        try { (folders, trouble) = await window.Drives.Check.FoldersAsync(server, path, ct); }
+        try { (folders, files, trouble) = await window.Drives.Check.ListAsync(server, path, ct); }
         catch (OperationCanceledException) { return; }
         if (ct.IsCancellationRequested) return;
-        ListNote.Text = trouble?.Text ?? (folders.Count == 0 ? "안에 다른 폴더가 없습니다. 이 폴더를 그대로 쓸 수 있습니다." : "");
+        ListNote.Text = trouble?.Text ?? (folders.Count + files.Count == 0 ? "빈 폴더입니다. 그대로 쓸 수 있습니다." : "");
         ListScroll.Offset = default;
         // A folder may hold thousands; the box above takes any path.
-        foreach (var name in folders.Take(500))
+        const int most = 500;
+        foreach (var name in folders.Take(most))
         {
-            var row = new Button
-            {
-                Classes = { "row" }, CornerRadius = new CornerRadius(6),
-                Content = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 12,
-                    Children = { HomePage.Icon("IconFolder"), new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } },
-                },
-            };
+            var row = new Button { Classes = { "row" }, CornerRadius = new CornerRadius(6), Content = Line("IconFolder", name) };
             row.Click += async (_, _) => await GoAsync(Below(path, name));
             Folders.Children.Add(row);
         }
+        // Files cannot be chosen, but without them a folder that holds only files looks empty.
+        foreach (var name in files.Take(most - Math.Min(most, folders.Count)))
+            Folders.Children.Add(new Border { Padding = new Thickness(16, 6), MinHeight = 38, Opacity = 0.6, Child = Line("IconFile", name) });
+        if (folders.Count + files.Count - Folders.Children.Count is > 0 and var more)
+            Folders.Children.Add(new TextBlock { Classes = { "small" }, Margin = new Thickness(16, 8), Text = $"그 밖에 {more:N0}개" });
     }
+
+    static StackPanel Line(string icon, string name) => new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = 12,
+        Children = { HomePage.Icon(icon), new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center } },
+    };
 
     async void SaveAsync(object? sender, RoutedEventArgs e)
     {

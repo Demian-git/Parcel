@@ -116,7 +116,7 @@ public partial class ServerPage : Page
         Problem.IsVisible = FirstTime.IsVisible = false;
         (Save.IsEnabled, Save.Content) = (false, "연결하는 중");
         var isNew = server.HostKeys.Length == 0;
-        var (_, trouble) = await window.Drives.Check.FoldersAsync(server);
+        var (_, _, trouble) = await window.Drives.Check.ListAsync(server);
         (Save.IsEnabled, Save.Content) = (true, "연결하기");
         if (trouble is not null) { Tell(trouble); return; }
         if (!isNew) { await KeepAsync(server); return; }

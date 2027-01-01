@@ -43,7 +43,7 @@ public abstract class DriveTests : IAsyncDisposable
         if (server is null)
         {
             server = sftp.Server();
-            Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+            Assert.Null((await drives.Check.ListAsync(server)).Trouble);
             await drives.PutAsync(server);
         }
         var drive = new Drive { Letter = Letter(), Name = "사진 " + Server.NewId(), Folder = folder ?? sftp.Remote };
@@ -174,7 +174,7 @@ public sealed class PendingTests : DriveTests
         var server = sftp.Server();
         Lock(sftp.Key, "비밀 pass'word");
         server.Passphrase = Secret.Protect("비밀 pass'word");
-        Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+        Assert.Null((await drives.Check.ListAsync(server)).Trouble);
         await drives.PutAsync(server);
         var (mount, path) = await MountAsync(sftp, server);
 
@@ -231,7 +231,7 @@ public sealed class AwayTests : DriveTests
     {
         var sftp = Serve(SftpServer.HasOpenSsh);
         var server = sftp.Server();
-        Assert.Null((await drives.Check.FoldersAsync(server)).Trouble);
+        Assert.Null((await drives.Check.ListAsync(server)).Trouble);
         var hostKey = Path.Combine(home, "host");
         File.Copy(sftp.HostKeyFile, hostKey);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(hostKey, UnixFileMode.UserRead);
@@ -264,9 +264,11 @@ public sealed class CheckTests : DriveTests
         Directory.CreateDirectory(Path.Combine(sftp.Files, "영화"));
         Directory.CreateDirectory(Path.Combine(sftp.Files, ".숨김"));
         var server = sftp.Server();
-        var (folders, trouble) = await drives.Check.FoldersAsync(server, sftp.Remote);
+        File.WriteAllText(Path.Combine(sftp.Files, "메모.txt"), "x");
+        var (folders, files, trouble) = await drives.Check.ListAsync(server, sftp.Remote);
         Assert.Null(trouble);
         Assert.Equal(["영화", ".숨김"], folders);
+        Assert.Equal(["메모.txt"], files);
         Assert.StartsWith("ECDSA 256 SHA256:", ServerCheck.Fingerprint(server.HostKeys));
 
         async Task Is(TroubleKind kind, Action<Server> change, string path = "")
@@ -274,7 +276,7 @@ public sealed class CheckTests : DriveTests
             var other = sftp.Server();
             other.HostKeys = server.HostKeys;
             change(other);
-            Assert.Equal(kind, (await drives.Check.FoldersAsync(other, path)).Trouble?.Kind);
+            Assert.Equal(kind, (await drives.Check.ListAsync(other, path)).Trouble?.Kind);
         }
         var strange = KeyFiles.Create(Path.Combine(home, "strange"));
         var locked = KeyFiles.Create(Path.Combine(home, "locked"));
