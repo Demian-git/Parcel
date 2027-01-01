@@ -50,7 +50,6 @@
     <StreamGeometry x:Key="IconEdit">M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M9 15l4-1 8-8-3-3-8 8z</StreamGeometry>
     <StreamGeometry x:Key="IconPlus">M12 5v14M5 12h14</StreamGeometry>
     <StreamGeometry x:Key="IconFolder">M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z</StreamGeometry>
-    <StreamGeometry x:Key="IconRefresh">M20 11a8 8 0 1 0-1.5 6M20 5v6h-6</StreamGeometry>
     <StreamGeometry x:Key="IconUp">M12 19V5M6 11l6-6 6 6</StreamGeometry>
     <StreamGeometry x:Key="IconCopy">M9 8h11v13H9zM15 8V3H4v13h5</StreamGeometry>
   </Application.Resources>

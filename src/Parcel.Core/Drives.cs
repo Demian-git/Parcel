@@ -36,7 +36,8 @@ public sealed class Drives : IAsyncDisposable
 
     public void StartAll()
     {
-        foreach (var mount in mounts.Values.Where(m => m.Drive.On)) mount.Start();
+        foreach (var mount in mounts.Values)
+            if (mount.Drive.On) mount.Start(); else mount.Tidy();
     }
 
     public Task StopAllAsync() => Task.WhenAll(mounts.Values.Select(m => m.StopAsync()));

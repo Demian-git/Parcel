@@ -14,7 +14,8 @@ public sealed class SftpServer : IDisposable
     public static readonly bool HasOpenSsh = File.Exists("/usr/sbin/sshd");
     public static readonly Rclone Rclone = Tool();
 
-    readonly Process process;
+    readonly string allowed;
+    Process process;
     readonly bool open;
     public string Home { get; } = Directory.CreateTempSubdirectory("parcel-test-").FullName;
     /// <summary>The folder the drives show, on this PC's own disk.</summary>
@@ -32,10 +33,25 @@ public sealed class SftpServer : IDisposable
         Key = KeyFiles.Create(Path.Combine(Home, "keys"));
         HostKeyFile = hostKey ?? KeyFiles.Create(Path.Combine(Home, "host"));
         Port = port > 0 ? port : FreePort();
-        var allowed = Path.Combine(Home, "authorized_keys");
+        allowed = Path.Combine(Home, "authorized_keys");
         File.Copy(Key + ".pub", allowed);
+        process = Run();
+    }
 
-        if (openSsh)
+    /// <summary>The server goes away, its files stay.</summary>
+    public void Stop()
+    {
+        process.Kill(entireProcessTree: true);
+        process.WaitForExit();
+        process.Dispose();
+    }
+
+    public void Again() => process = Run();
+
+    Process Run()
+    {
+        Process process;
+        if (open)
         {
             var config = Path.Combine(Home, "sshd.conf");
             File.WriteAllText(config, $"""
@@ -52,11 +68,12 @@ public sealed class SftpServer : IDisposable
             process = Process.Start(new ProcessStartInfo("/usr/sbin/sshd", ["-D", "-e", "-f", config]) { RedirectStandardError = true })!;
         }
         else
-            process = Process.Start(Rclone.Start(["serve", "sftp", Files, "--addr", $"127.0.0.1:{Port}", "--key", HostKeyFile, "--authorized-keys", allowed, "--config", "", "-v"]))!;
+            // Without a memory of its own: a real server shows at once what was put into its folder.
+            process = Process.Start(Rclone.Start(["serve", "sftp", Files, "--addr", $"127.0.0.1:{Port}", "--key", HostKeyFile, "--authorized-keys", allowed, "--config", "", "--dir-cache-time", "0s", "-v"]))!;
         process.ErrorDataReceived += (_, _) => { };
         process.BeginErrorReadLine();
         for (var i = 0; i < 100; i++)
-            try { using var probe = new TcpClient("127.0.0.1", Port); return; }
+            try { using var probe = new TcpClient("127.0.0.1", Port); return process; }
             catch (SocketException) { Thread.Sleep(50); }
         throw new InvalidOperationException("The test server did not start.");
     }
@@ -65,9 +82,7 @@ public sealed class SftpServer : IDisposable
 
     public void Dispose()
     {
-        process.Kill(entireProcessTree: true);
-        process.WaitForExit();
-        process.Dispose();
+        Stop();
         try { Directory.Delete(Home, true); } catch (IOException) { }
     }
 

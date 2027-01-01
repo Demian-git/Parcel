@@ -8,8 +8,6 @@ namespace Parcel.Core;
 public sealed class Settings
 {
     public List<Server> Servers { get; set; } = [];
-    /// <summary>How long a folder listing is believed before the server is asked again. Not for users to choose, so not stored; tests change it.</summary>
-    [JsonIgnore] public int ListSeconds { get; set; } = 60;
 
     [JsonIgnore] public IEnumerable<(Server Server, Drive Drive)> Drives => Servers.SelectMany(s => s.Drives.Select(d => (s, d)));
 }

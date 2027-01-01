@@ -55,7 +55,6 @@ public sealed class PartsTests : IDisposable
         // What 0.2.0 let users choose is left behind, and the servers stay.
         File.WriteAllText(path, File.ReadAllText(path).Replace("{\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\"").Replace("{\r\n  \"servers\"", "{\n  \"cacheGigabytes\": 100, \"listSeconds\": 86400,\n  \"servers\""));
         Assert.Contains("86400", File.ReadAllText(path));
-        Assert.Equal(60, SettingsFile.Load(path).ListSeconds);
         Assert.Single(SettingsFile.Load(path).Drives);
         File.WriteAllText(path, "{ no");
         Assert.Empty(SettingsFile.Load(path).Servers);

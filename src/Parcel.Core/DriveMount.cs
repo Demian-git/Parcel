@@ -52,8 +52,15 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             if (stop is not null) return;
             stop = new CancellationTokenSource();
             var ct = stop.Token;
-            loop = Task.Run(() => KeepAsync(ct), CancellationToken.None);
+            var before = loop;
+            loop = Task.Run(async () => { await before; await KeepAsync(ct); }, CancellationToken.None);
         }
+    }
+
+    /// <summary>For a drive that stays off: removes what older versions kept of files that were read.</summary>
+    public void Tidy()
+    {
+        lock (gate) if (stop is null && loop.IsCompleted) loop = Task.Run(() => { ClearCache(places, drive); });
     }
 
     /// <summary>Do not wait any longer before the next try, as when the network came back.</summary>
@@ -68,6 +75,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         await source.CancelAsync();
         await loop;
         source.Dispose();
+        ClearCache(places, drive);
         Set(new DriveStatus(DriveState.Off, Pending(places, drive)));
     }
 
@@ -75,6 +83,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
 
     async Task KeepAsync(CancellationToken ct)
     {
+        ClearCache(places, drive);
         for (var tries = 0; !ct.IsCancellationRequested; tries++)
         {
             again = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -158,12 +167,12 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         List<string> arguments =
         [
             "mount", $"{Remote}:{drive.Folder}", Target, "--config", config,
-            "--vfs-cache-mode", "full", "--cache-dir", places.Cache,
-            // Files that were read stay here, the oldest go first. They make room before this PC's disk gets full.
-            "--vfs-cache-max-size", "10G", "--vfs-cache-max-age", "720h", "--vfs-cache-min-free-space", "5G",
+            // Nothing that is read is kept on this PC. What is saved waits here until it is on the server, and goes then.
+            "--vfs-cache-mode", "writes", "--cache-dir", places.Cache, "--vfs-cache-max-age", "1s", "--vfs-cache-poll-interval", "5s",
             // Compare size and time only: the other way is a checksum of the whole file.
             "--vfs-fast-fingerprint",
-            "--dir-cache-time", settings.ListSeconds + "s", "--poll-interval", "0",
+            // Opening a folder asks for it many times within a moment. Later than that, as with F5 in Explorer, the server is asked again.
+            "--dir-cache-time", "5s", "--poll-interval", "0",
             // A connection that died while the PC slept is given up after this. Longer than a stopped disk takes to start.
             "--timeout", "30s", "--contimeout", "15s",
             "--rc", "--rc-addr", $"127.0.0.1:{port}",
@@ -212,13 +221,6 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
             if (process == running) Set(new DriveStatus(connected ? DriveState.Active : DriveState.Resting, uploads, trouble));
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException) { /* ending: the loop tells */ }
-    }
-
-    /// <summary>Forget the listings, so that files others put on the server show up now.</summary>
-    public async Task ForgetAsync()
-    {
-        if (process is null) return;
-        try { (await CallAsync("vfs/forget")).Dispose(); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { }
     }
 
     async Task<JsonDocument> CallAsync(string what)

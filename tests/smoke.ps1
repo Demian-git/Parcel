@@ -8,12 +8,15 @@ cmd /c "ssh-keygen -q -t ed25519 -N `"`" -f `"$root\key`""
 cmd /c "ssh-keygen -q -t ed25519 -N `"`" -f `"$root\host`""
 Copy-Item "$root/key.pub" "$root/allowed"
 Set-Content "$root/files/hello.txt" "hello" -NoNewline
-$server = Start-Process $rclone "serve sftp `"$root\files`" --addr 127.0.0.1:42022 --key `"$root\host`" --authorized-keys `"$root\allowed`" --config NUL" -PassThru -WindowStyle Hidden
+$server = Start-Process $rclone "serve sftp `"$root\files`" --addr 127.0.0.1:42022 --key `"$root\host`" --authorized-keys `"$root\allowed`" --config NUL --dir-cache-time 0s" -PassThru -WindowStyle Hidden
 $host_ = ((Get-Content "$root/host.pub") -split ' ')[0..1] -join ' '
 @{ servers = @(@{ id = "s1"; name = "집 서버"; host = "127.0.0.1"; port = 42022; user = "tester"; keyFile = "$root\key"; hostKeys = $host_
    drives = @(@{ id = "d1"; letter = "X"; name = "사진"; folder = ""; on = $true }, @{ id = "d2"; letter = "Y"; name = ""; folder = "안쪽"; on = $true }) }) } |
   ConvertTo-Json -Depth 6 | Set-Content "$root/home/settings.json" -Encoding utf8NoBOM
 $env:PARCEL_HOME = "$root\home"
+# Files an older version kept of what was read.
+New-Item -ItemType Directory -Force "$root/home/cache/vfs/parcel-d1", "$root/home/cache/vfsMeta/parcel-d1" | Out-Null
+Set-Content "$root/home/cache/vfs/parcel-d1/old.bin" "old"; Set-Content "$root/home/cache/vfsMeta/parcel-d1/old.bin" '{"Size":3,"Dirty":false}'
 function Wait-For($what, [scriptblock]$test, $seconds = 60) {
   for ($i = 0; $i -lt $seconds * 5; $i++) { if (& $test) { Write-Host "ok: $what"; return }; Start-Sleep -Milliseconds 200 }
   Get-Process | Where-Object Name -match 'parcel|rclone' | Format-Table Id, Name, Path | Out-Host; net use | Out-Host
@@ -42,13 +45,31 @@ try {
   $t = Measure-Command { Copy-Item "$root\big" X:\big; }; Wait-For "200 MB reach the server" { (Test-Path "$root/files/big") -and (Get-Item "$root/files/big").Length -eq 200MB } 
   if ((Get-FileHash "$root/files/big").Hash -ne (Get-FileHash "$root\big").Hash) { throw "The big file changed" }
   Write-Host ("copied in {0:0.0}s" -f $t.TotalSeconds)
+  Wait-For "nothing is kept on this PC once it is on the server" { -not (Get-ChildItem "$root/home/cache/vfs" -Recurse -File -ErrorAction SilentlyContinue) }
+  $t = Measure-Command { $script:back = (Get-FileHash X:\big).Hash }; if ($back -ne (Get-FileHash "$root\big").Hash) { throw "The big file reads differently" }
+  Write-Host ("200 MB read in {0:0.0}s" -f $t.TotalSeconds)
+  if (Get-ChildItem "$root/home/cache/vfs" -Recurse -File) { throw "Reading left a copy on this PC" }
   explorer.exe X:\; Start-Sleep 4; Shoot $Shot
   # Explorer stays open on X:, and still the connection has to end.
   $mine = { Get-NetTCPConnection -RemotePort 42022 -State Established -ErrorAction SilentlyContinue }
   Wait-For "the server may rest with an Explorer window open" { -not (& $mine) } 90
   $woke = 0; for ($i = 0; $i -lt 60; $i++) { if (& $mine) { $woke++ }; Start-Sleep 1 }
   Write-Host "connected in $woke of 60 seconds of doing nothing"; if ($woke -gt 0) { throw "Something kept waking the server" }
-  if ((Get-Content X:\hello.txt) -ne "hello") { throw "X: did not wake" }
+  # Somebody else puts a file on the server; refreshing the open window, as F5 does, shows it.
+  Set-Content "$root/files/밖에서.txt" "from elsewhere" -NoNewline
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $window = (New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like "*X:*" } | Select-Object -First 1
+  if (-not $window) { throw "No Explorer window on X:" }
+  $seen = {
+    $view = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.HWND)
+    $items = $view.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))
+    @($items | ForEach-Object { $_.Current.Name }) -like "밖에서*"
+  }
+  Write-Host "shown before the refresh: $([bool](& $seen))"
+  $window.Refresh()
+  Wait-For "a refresh in Explorer shows what others put there" { & $seen } 20
+  Shoot "shots/refreshed.png"
+  if ((Get-Content X:\밖에서.txt) -ne "from elsewhere") { throw "The new file reads differently" }
   $app = Get-Process Parcel; if ($app.Path -notlike "*\Programs\Parcel\*") { throw "Not installed: $($app.Path)" }
   if (-not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Parcel) { throw "Does not start with Windows" }
   # However it ends, no drive stays behind.

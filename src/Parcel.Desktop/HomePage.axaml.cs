@@ -130,7 +130,7 @@ public partial class HomePage : Page
         readonly Border badge;
         readonly TextBlock letter;
         readonly ToggleSwitch on = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-        readonly Button open, fresh;
+        readonly Button open;
         bool showing;
 
         public Grid View { get; }
@@ -160,15 +160,13 @@ public partial class HomePage : Page
                 if (window.Drives[drive].Status.State is DriveState.Failed or DriveState.Waiting) window.Drives[drive].TryNow();
                 else if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", drive.Letter + @":\")?.Dispose();
             };
-            fresh = IconButton("IconRefresh", $"{drive.Letter}: 목록 새로 읽기", "다른 곳에서 바꾼 파일을 지금 보기");
-            fresh.Click += async (_, _) => await window.Drives[drive].ForgetAsync();
             var edit = IconButton("IconEdit", $"{drive.Letter}: 드라이브 고치기", "드라이브 고치기");
             edit.Click += (_, _) => window.Go(new DrivePage(window, server, drive));
             AutomationProperties.SetName(on, $"{drive.Letter}: 켜기");
             on.IsCheckedChanged += async (_, _) => { if (!showing) await window.Drives.SwitchAsync(drive, on.IsChecked == true); };
 
-            View = new Grid { ColumnDefinitions = new("*,34,34,Auto"), ColumnSpacing = 2, Margin = new Thickness(0, 0, 20, 0) };
-            Control[] parts = [open, fresh, edit, on];
+            View = new Grid { ColumnDefinitions = new("*,34,Auto"), ColumnSpacing = 2, Margin = new Thickness(0, 0, 20, 0) };
+            Control[] parts = [open, edit, on];
             for (var i = 0; i < parts.Length; i++) { Grid.SetColumn(parts[i], i); View.Children.Add(parts[i]); }
         }
 
@@ -197,7 +195,6 @@ public partial class HomePage : Page
             letter.Foreground = (IBrush)Application.Current!.FindResource(usable ? "Primary" : "Muted")!;
             open.IsEnabled = usable || now.State is DriveState.Failed or DriveState.Waiting;
             ToolTip.SetTip(open, usable ? "탐색기에서 열기" : "다시 시도");
-            fresh.IsVisible = usable;
             showing = true;
             on.IsChecked = drive.On;
             showing = false;

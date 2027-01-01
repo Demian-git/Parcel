@@ -102,6 +102,24 @@ public sealed class RoundTripTests : DriveTests
         await Until(() => mount.Status.Uploads == 0 && File.Exists(Path.Combine(sftp.Files, "글.txt")) && File.Exists(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")), mount);
 
         Assert.Equal("나중", File.ReadAllText(Path.Combine(sftp.Files, "글.txt")));
+        // A program that reads here and there, and one that changes the middle of a file.
+        using (var some = File.OpenRead(path + "새 폴더/복사본.bin"))
+            foreach (var at in new[] { 20_000_000, 5, 29_999_000 })
+            {
+                var part = new byte[1000];
+                some.Position = at;
+                some.ReadExactly(part);
+                Assert.Equal(big[at..(at + 1000)], part);
+            }
+        using (var change = new FileStream(path + "새 폴더/복사본.bin", FileMode.Open, FileAccess.ReadWrite)) { change.Position = 10_000_000; change.Write("가운데"u8); }
+        "가운데"u8.CopyTo(big.AsSpan(10_000_000));
+        await Until(() => mount.Status.Uploads == 0 && File.ReadAllBytes(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")).AsSpan().SequenceEqual(big), mount);
+        // Once everything is on the server, this PC keeps nothing of it.
+        await Until(() => Kept().Length == 0, mount);
+        Assert.Equal(big, File.ReadAllBytes(path + "새 폴더/복사본.bin"));
+        Assert.Empty(Kept());
+
+        string[] Kept() => Directory.GetFiles(Path.Combine(places.Cache, "vfs"), "*", SearchOption.AllDirectories);
         Assert.Equal(big, File.ReadAllBytes(Path.Combine(sftp.Files, "새 폴더", "복사본.bin")));
         Assert.False(File.Exists(Path.Combine(sftp.Files, "big.bin")));
         Assert.False(File.Exists(Path.Combine(sftp.Files, "글.tmp")));
@@ -113,7 +131,6 @@ public sealed class RestTests : DriveTests
     [Theory, MemberData(nameof(Kinds))]
     public async Task An_unused_drive_lets_the_server_rest_and_wakes_by_itself(bool openSsh)
     {
-        drives.Settings.ListSeconds = 3600;
         var sftp = Serve(openSsh);
         File.WriteAllText(Path.Combine(sftp.Files, "a.txt"), "a");
         File.WriteAllText(Path.Combine(sftp.Files, "b.txt"), "b");
@@ -122,18 +139,15 @@ public sealed class RestTests : DriveTests
         await mount.RefreshAsync();
         Assert.Equal(DriveState.Active, mount.Status.State);
 
-        // Windows keeps looking at a drive: its listing, its files' dates, its free space. None of it may hold the connection.
         var watch = Stopwatch.StartNew();
         while (mount.Status.State != DriveState.Resting)
         {
             Assert.True(watch.Elapsed < SftpServer.Rclone.IdleTimeout * 3, "The connection stays open.");
-            Look();
             await Task.Delay(500);
             await mount.RefreshAsync();
         }
         for (var i = 0; i < 10; i++)
         {
-            Look();
             await Task.Delay(100);
             await mount.RefreshAsync();
             Assert.Equal(DriveState.Resting, mount.Status.State);
@@ -142,13 +156,12 @@ public sealed class RestTests : DriveTests
         await mount.RefreshAsync();
         Assert.Equal(DriveState.Active, mount.Status.State);
 
-        void Look()
-        {
-            Assert.Equal(2, Directory.GetFiles(path).Length);
-            _ = File.GetLastWriteTime(path + "b.txt");
-            _ = File.Exists(path + "desktop.ini");
-            _ = new DriveInfo(path).AvailableFreeSpace;
-        }
+        // What others change shows when the folder is looked at again, with its new content.
+        File.WriteAllText(Path.Combine(sftp.Files, "c.txt"), "c");
+        File.WriteAllText(Path.Combine(sftp.Files, "a.txt"), "changed elsewhere");
+        await Task.Delay(TimeSpan.FromSeconds(7));
+        Assert.Equal(["a.txt", "b.txt", "c.txt"], Directory.GetFiles(path).Select(Path.GetFileName).Order());
+        Assert.Equal("changed elsewhere", File.ReadAllText(path + "a.txt"));
     }
 }
 
@@ -166,6 +179,8 @@ public sealed class PendingTests : DriveTests
         var (mount, path) = await MountAsync(sftp, server);
 
         File.WriteAllText(path + "늦은 파일.txt", "아직 안 올라감");
+        // Gone before the upload, which starts 5 seconds after saving.
+        sftp.Stop();
         await mount.StopAsync();
         Assert.False(File.Exists(Path.Combine(sftp.Files, "늦은 파일.txt")), "Uploaded too soon for this test.");
         Assert.Equal(1, mount.Status.Uploads);
@@ -174,6 +189,7 @@ public sealed class PendingTests : DriveTests
         Assert.False(await drives.RemoveAsync(server, drive));
         await mount.StopAsync();
 
+        sftp.Again();
         // A new start of the program, which knows only what is on the disk.
         drives = new Drives(SftpServer.Rclone, places);
         drives.StartAll();
