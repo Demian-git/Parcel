@@ -17,6 +17,8 @@ public partial class App : Application
 
     Drives drives = null!;
     MainWindow window = null!;
+    TrayPanel? panel;
+    long panelGone;
     bool refreshing, quitting;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
@@ -49,7 +51,7 @@ public partial class App : Application
             };
             // Windows gives a few seconds when it shuts down. What is not uploaded by then goes on next time.
             desktop.Exit += (_, _) => Task.Run(() => Task.WhenAll(drives.StopAllAsync(), window.Rooms.DisposeAsync().AsTask())).Wait(TimeSpan.FromSeconds(quitting ? 12 : 4));
-            AddTray(desktop);
+            AddTray();
             window.WatchForUpdates();
             // Started with Windows, nobody is there to answer the administrator's question: then the window's button waits.
             if (desktop.Args?.Contains(TrayArgument) != true)
@@ -63,20 +65,30 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    void AddTray(IClassicDesktopStyleApplicationLifetime desktop)
+    void AddTray()
     {
-        var open = new NativeMenuItem("열기");
-        var quit = new NativeMenuItem("종료 (드라이브도 사라집니다)");
+        // Quitting takes all drives away, so it is not here, where a click goes wrong easily, but in the window's settings.
+        var open = new NativeMenuItem("Parcel 열기");
         open.Click += (_, _) => Bring();
-        quit.Click += (_, _) => { quitting = true; desktop.Shutdown(); };
         var tray = new TrayIcon
         {
             Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Parcel/Assets/icon.ico"))),
             ToolTipText = "Parcel",
-            Menu = [open, new NativeMenuItemSeparator(), quit],
+            Menu = [open],
         };
-        tray.Clicked += (_, _) => Bring();
+        tray.Clicked += (_, _) => ShowPanel();
         TrayIcon.SetIcons(this, [tray]);
+    }
+
+    void ShowPanel()
+    {
+        // Pressing the icon while the panel is open has closed it already, as it does with everything outside.
+        if (panel is not null || Environment.TickCount64 - panelGone < 300) return;
+        panel = new TrayPanel(drives, TrayPanel.Pointer());
+        panel.OpenWindow += Bring;
+        panel.Closed += (_, _) => (panel, panelGone) = (null, Environment.TickCount64);
+        panel.Show();
+        panel.Activate();
     }
 
     void Bring()
@@ -103,6 +115,7 @@ public partial class App : Application
         {
             Volatile.Write(ref refreshing, false);
             window.Refresh();
+            panel?.Refresh();
         });
     }
 }

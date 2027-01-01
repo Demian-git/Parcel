@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Parcel.Desktop.TrayPanel" Title="Parcel 드라이브" Icon="avares://Parcel/Assets/icon.ico"
+        Width="340" SizeToContent="Height" CanResize="False" ShowInTaskbar="False" Topmost="True"
+        WindowDecorations="None" WindowStartupLocation="Manual" TransparencyLevelHint="Transparent" Background="Transparent">
+  <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+    <StackPanel>
+      <TextBlock x:Name="Empty" Classes="small" Text="아직 드라이브가 없습니다." Margin="16,16" />
+      <ScrollViewer x:Name="Scroll" MaxHeight="420" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="List" Margin="0,6" />
+      </ScrollViewer>
+      <Border Classes="line" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="16,10,8,10">
+        <TextBlock x:Name="Limit" FontSize="12" Foreground="{StaticResource Faint}" TextWrapping="Wrap" LineHeight="17" VerticalAlignment="Center" Text="여기서 켜면 10분 동안 이용이 없을 때 연결을 끊습니다." />
+        <Button x:Name="OpenParcel" Grid.Column="1" Classes="link" Content="Parcel 열기" VerticalAlignment="Center" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>

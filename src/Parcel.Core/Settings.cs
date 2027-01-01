@@ -12,6 +12,9 @@ public sealed class Settings
     public Rooms.RoomSettings Room { get; set; } = new();
     /// <summary>A connection that nobody uses for this long is closed, and made again when it is needed. Zero: never.</summary>
     public int IdleSeconds { get; set; } = 30 * 60;
+    /// <summary>The same for drives turned on from the tray, whatever the setting says.</summary>
+    public const int TrayIdleSeconds = 10 * 60;
+    public int IdleOf(Drive drive) => drive.FromTray ? TrayIdleSeconds : IdleSeconds;
 
     [JsonIgnore] public IEnumerable<(Server Server, Drive Drive)> Drives => Servers.SelectMany(s => s.Drives.Select(d => (s, d)));
 }
@@ -46,6 +49,8 @@ public sealed class Drive
     /// <summary>Folder on the server. Empty: the home folder.</summary>
     public string Folder { get; set; } = "";
     public bool On { get; set; } = true;
+    /// <summary>It was turned on from the tray, also when Parcel started again since.</summary>
+    public bool FromTray { get; set; }
 }
 
 [JsonSerializable(typeof(Settings))]

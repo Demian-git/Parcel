@@ -76,6 +76,27 @@ try {
   if (Kept) { throw "Kept on this PC: $(Kept)" }
   $app = Get-Process Parcel; if ($app.Path -notlike "*\Programs\Parcel\*") { throw "Not installed: $($app.Path)" }
   if (-not (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Parcel) { throw "Does not start with Windows" }
+  # A click on the icon in the tray, as Windows tells the app of it, opens the switches.
+  Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, System.Text.StringBuilder name, int most); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int id); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint message, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);'
+  $ear = [IntPtr]::Zero; $w = [IntPtr]::Zero
+  while (($w = [W.U]::FindWindowEx([IntPtr]::Zero, $w, [NullString]::Value, [NullString]::Value)) -ne [IntPtr]::Zero) {
+    $owner = 0; [void][W.U]::GetWindowThreadProcessId($w, [ref]$owner); $name = [Text.StringBuilder]::new(200); [void][W.U]::GetClassName($w, $name, 200)
+    if ($owner -eq $app.Id -and "$name" -like "AvaloniaMessageWindow*") { $ear = $w }
+  }
+  if ($ear -eq [IntPtr]::Zero) { throw "The app has no ear for its tray icon" }
+  $A = [System.Windows.Automation.AutomationElement]; $byName = { param($n) New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $n) }
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen; [void][W.U]::SetCursorPos($screen.Bounds.Right - 60, $screen.Bounds.Bottom - 10)
+  [void][W.U]::PostMessage($ear, 0x800, [IntPtr]1, [IntPtr]0x202)
+  Wait-For "a click in the tray opens the switches" { $script:panel = $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, (& $byName "Parcel 드라이브")); $panel } 15
+  function Flip { $panel.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (& $byName "Y: 켜기")).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+  Start-Sleep 1; Shoot "shots/tray.png"
+  $at = $panel.Current.BoundingRectangle; $area = $screen.WorkingArea; Write-Host "panel $at in $area"
+  if ($at.Left -lt $area.Left -or $at.Top -lt $area.Top -or $at.Right -gt $area.Right -or $at.Bottom -gt $area.Bottom) { throw "The panel is not wholly on the screen" }
+  Flip; Wait-For "the tray turns Y: off" { -not (Test-Path Y:\) } 20
+  if (-not (Test-Path X:\)) { throw "X: went too" }
+  Flip; Wait-For "the tray turns Y: on" { Test-Path Y:\ } 30
+  if (-not (Select-String -Path "$root/home/run/d2.conf" -Pattern "idle_timeout = 600s" -Quiet)) { throw "Not ten minutes: $(Get-Content "$root/home/run/d2.conf" | Select-String idle)" }
+  Start-Sleep 1; Shoot "shots/tray-on.png"
   # However it ends, no drive stays behind.
   $app | Stop-Process -Force
   Wait-For "the drives go with the app" { -not (Test-Path X:\) -and -not (Get-Process rclone -ErrorAction SilentlyContinue | Where-Object Id -ne $server.Id) }

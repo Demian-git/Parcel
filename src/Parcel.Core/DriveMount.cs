@@ -114,7 +114,7 @@ public sealed class DriveMount(Rclone rclone, Places places, Settings settings, 
         if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(Target);
 
         var config = Path.Combine(places.Configs, drive.Id + ".conf");
-        var environment = await rclone.WriteConfigAsync(config, Remote, server, settings.IdleSeconds, ct);
+        var environment = await rclone.WriteConfigAsync(config, Remote, server, settings.IdleOf(drive), ct);
         // Only this program can talk to its rclone: on this PC alone, with a password made for this run.
         var port = FreePort();
         var word = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));

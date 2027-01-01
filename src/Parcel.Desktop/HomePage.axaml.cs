@@ -135,6 +135,20 @@ public partial class HomePage : Page
         return button;
     }
 
+    /// <summary>What a drive is doing: a word, its colour, and what there is to know.</summary>
+    internal static (string Say, string Look, string? More) Tell(DriveStatus status) => status switch
+    {
+        { State: DriveState.Failed, Trouble: { } t } => ("연결 안 됨", "bad", t.Text),
+        { State: DriveState.Waiting, Trouble: { } t } => ("다시 시도 중", "warn", t.Text),
+        { State: DriveState.Off, Uploads: > 0 and var n } => ("꺼짐", "warn", $"올리지 못한 파일 {n}개는 켜면 올립니다."),
+        { State: DriveState.Off } => ("꺼짐", "", null),
+        { State: DriveState.Starting } => ("연결하는 중", "", null),
+        { Trouble: { } t } => ("확인 필요", "warn", t.Text),
+        { Uploads: > 0 and var n } => ($"파일 {n}개 올리는 중", "look", null),
+        { State: DriveState.Active } => ("연결됨", "good", null),
+        _ => ("쉬는 중", "", null),
+    };
+
     /// <summary>A line of the list: a mark, name and detail (or what is wrong), what it is doing, and its switch.</summary>
     abstract class Row
     {
@@ -214,18 +228,7 @@ public partial class HomePage : Page
         public override void Show()
         {
             var now = window.Drives[drive].Status;
-            var (say, look, more) = now switch
-            {
-                { State: DriveState.Failed, Trouble: { } t } => ("연결 안 됨", "bad", t.Text),
-                { State: DriveState.Waiting, Trouble: { } t } => ("다시 시도 중", "warn", t.Text),
-                { State: DriveState.Off, Uploads: > 0 and var n } => ("꺼짐", "warn", $"올리지 못한 파일 {n}개는 켜면 올립니다."),
-                { State: DriveState.Off } => ("꺼짐", "", null),
-                { State: DriveState.Starting } => ("연결하는 중", "", null),
-                { Trouble: { } t } => ("확인 필요", "warn", t.Text),
-                { Uploads: > 0 and var n } => ($"파일 {n}개 올리는 중", "look", null),
-                { State: DriveState.Active } => ("연결됨", "good", null),
-                _ => ("쉬는 중", "", null),
-            };
+            var (say, look, more) = Tell(now);
             Show(say, look, more ?? (drive.Folder.Length > 0 ? drive.Folder : "홈 폴더"), more is not null, drive.On);
             var usable = now.State is DriveState.Active or DriveState.Resting;
             letter.Foreground = (IBrush)Application.Current!.FindResource(usable ? "Primary" : "Muted")!;

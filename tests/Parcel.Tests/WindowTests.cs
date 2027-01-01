@@ -155,6 +155,55 @@ public sealed class WindowTests : IAsyncDisposable
         await Until(() => server.Forwards.Count == 0 && Get<TextBlock>("TopTitle").Text == "드라이브");
     }
 
+    [AvaloniaFact]
+    public async Task The_tray_turns_drives_on_with_ten_minutes()
+    {
+        var server = sftp.Server("집 서버");
+        var (first, other) = (new Drive { Letter = "X", Name = "사진", Folder = sftp.Remote, On = false }, new Drive { Letter = "Y", Name = "문서", Folder = sftp.Remote });
+        server.Drives.AddRange([first, other]);
+        await drives.PutAsync(new Server { Id = server.Id, Name = server.Name, Host = server.Host, Port = server.Port, User = server.User, KeyFile = server.KeyFile, HostKeys = server.HostKeys });
+        foreach (var drive in new[] { first, other }) await drives.PutAsync(drives.Settings.Servers.Single(), drive);
+        await Until(() => drives[other].Status.State is DriveState.Active or DriveState.Resting);
+
+        var panel = new TrayPanel(drives, null);
+        drives.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(panel.Refresh);
+        var asked = false;
+        panel.OpenWindow += () => asked = true;
+        panel.Show();
+        Shot("t1-tray", panel);
+        ToggleSwitch Switch(string letter) => panel.GetVisualDescendants().OfType<ToggleSwitch>().Single(s => Avalonia.Automation.AutomationProperties.GetName(s) == letter + ": 켜기");
+        Assert.Equal((false, true), (Switch("X").IsChecked, Switch("Y").IsChecked));
+
+        string Limit(Drive drive) => File.ReadLines(Path.Combine(places.Configs, drive.Id + ".conf")).Single(l => l.StartsWith("idle_timeout"));
+        Switch("X").IsChecked = true;
+        await Until(() => drives[first].Status.State is DriveState.Active or DriveState.Resting);
+        await Task.Delay(400); // The switch slides.
+        Shot("t2-tray-on", panel);
+        Assert.Equal("idle_timeout = 600s", Limit(first));
+        Assert.Equal($"idle_timeout = {SftpServer.Idle}s", Limit(other));
+        Assert.Equal([true, false], SettingsFile.Load(places.Settings).Drives.Select(d => d.Drive.FromTray));
+        // The setting is for the others.
+        await drives.IdleAsync(60);
+        await Until(() => drives[other].Status.State is DriveState.Active or DriveState.Resting);
+        Assert.Equal(("idle_timeout = 600s", "idle_timeout = 60s"), (Limit(first), Limit(other)));
+
+        Switch("X").IsChecked = false;
+        await Until(() => drives[first].Status.State == DriveState.Off);
+        // From the window, the setting counts again.
+        await drives.SwitchAsync(first, true);
+        await Until(() => drives[first].Status.State is DriveState.Active or DriveState.Resting);
+        Assert.Equal("idle_timeout = 60s", Limit(first));
+        Click(panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "OpenParcel"));
+        Assert.True(asked);
+        Assert.False(panel.IsVisible);
+
+        var none = new TrayPanel(new Drives(SftpServer.Rclone, new Places(Path.Combine(home, "none"))), null);
+        none.Show();
+        Shot("t3-tray-empty", none);
+        Assert.False(none.FindControl<TextBlock>("Limit")!.IsVisible);
+        none.Close();
+    }
+
     Button Named(string name) => window.GetVisualDescendants().OfType<Button>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == name);
 
     [AvaloniaFact]
@@ -223,4 +272,15 @@ public sealed class WindowTests : IAsyncDisposable
         sftp.Dispose();
         try { Directory.Delete(home, true); } catch (IOException) { }
     }
+}
+
+public sealed class TrayPlaceTests
+{
+    [Theory]
+    [InlineData(1850, 1060, 1572, 732)] // Taskbar below: as far right as there is room.
+    [InlineData(1000, 1060, 830, 732)]
+    [InlineData(1850, 10, 1572, 8)] // Above.
+    [InlineData(10, 1000, 8, 732)] // On the left.
+    public void The_tray_panel_stays_on_the_screen(int x, int y, int left, int top) =>
+        Assert.Equal(new PixelPoint(left, top), TrayPanel.Spot(new PixelRect(0, 0, 1920, 1040), new PixelPoint(x, y), new PixelSize(340, 300), 8));
 }
