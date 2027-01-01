@@ -56,7 +56,8 @@ public sealed class SftpServer : IDisposable
     {
         if (root) Process.Start("sudo", ["-n", "pkill", "-f", Path.Combine(Home, "sshd.conf")])!.WaitForExit();
         else process.Kill(entireProcessTree: true);
-        process.WaitForExit();
+        // Who is still connected keeps its output open, so only the server itself is waited for.
+        process.WaitForExit(10_000);
         process.Dispose();
     }
 

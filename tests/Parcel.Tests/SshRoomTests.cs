@@ -116,7 +116,7 @@ public sealed class SshRoomTests : IAsyncDisposable
     static readonly string[] Accounts = (Environment.GetEnvironmentVariable("PARCEL_ACCOUNTS") ?? "").Split(',');
     public static bool HasAccounts => Accounts.Length == 2;
 
-    [Fact(Skip = "Needs two accounts and sudo, which the check on GitHub has", SkipUnless = nameof(HasAccounts))]
+    [Fact(Skip = "Needs two accounts and sudo, which the check on GitHub has", SkipUnless = nameof(HasAccounts), Timeout = 180_000)]
     public async Task Different_accounts_of_a_server_meet()
     {
         using var all = new SftpServer(openSsh: true, root: true);
