@@ -21,10 +21,10 @@ public partial class PortPage : Page
         Remove.IsVisible = old is not null;
         Remote.TextChanged += (_, _) => Say();
         Local.TextChanged += (_, _) => Say();
-        Cancel.Click += (_, _) => window.GoHome();
+        Cancel.Click += (_, _) => window.GoPorts();
         Save.Click += SaveAsync;
         // Nothing is lost that two numbers do not bring back, so it asks no second time.
-        Remove.Click += async (_, _) => { Remove.IsEnabled = false; await window.Drives.RemoveAsync(server, old!); window.GoHome(); };
+        Remove.Click += async (_, _) => { Remove.IsEnabled = false; await window.Drives.RemoveAsync(server, old!); window.GoPorts(); };
         Say();
     }
 
@@ -61,7 +61,7 @@ public partial class PortPage : Page
         if (here != old?.Local && ForwardMount.Taken(here)) { Tell($"이 PC의 {here}번 포트는 다른 프로그램이 쓰고 있습니다. 이 PC의 포트에 다른 번호를 넣으세요."); return; }
         Save.IsEnabled = false;
         await window.Drives.PutAsync(server, new Forward { Id = old?.Id ?? new Forward().Id, Name = PortName.Text?.Trim() ?? "", Remote = there, Local = here });
-        window.GoHome();
+        window.GoPorts();
     }
 
     void Tell(string text)

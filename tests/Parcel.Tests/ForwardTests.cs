@@ -53,8 +53,10 @@ public sealed class ForwardTests : DriveTests
         using var client = new TcpClient((at ?? IPAddress.Loopback).AddressFamily);
         await client.ConnectAsync(at ?? IPAddress.Loopback, port);
         var all = new MemoryStream();
-        var reading = client.GetStream().CopyToAsync(all);
-        await client.GetStream().WriteAsync(what);
+        // Taken once: a connection that was reset meanwhile gives no second one.
+        var stream = client.GetStream();
+        var reading = stream.CopyToAsync(all);
+        await stream.WriteAsync(what);
         client.Client.Shutdown(SocketShutdown.Send);
         await reading.WaitAsync(TimeSpan.FromSeconds(30));
         return all.ToArray();

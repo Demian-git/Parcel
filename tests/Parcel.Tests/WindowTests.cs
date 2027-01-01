@@ -116,9 +116,11 @@ public sealed class WindowTests : IAsyncDisposable
     [AvaloniaFact]
     public async Task A_port()
     {
+        window.Show();
+        Click(Get<Button>("OpenPorts"));
+        Shot("p0-empty");
         var server = sftp.Server("집 서버");
         await drives.PutAsync(server);
-        window.Show();
         await Until(() => Texts().Contains("포트 추가"));
         Click(Named("집 서버에 포트 추가"));
         foreach (var name in new[] { "Remote", "Local", "PortName" }) Assert.True(string.IsNullOrEmpty(Get<TextBox>(name).Text), name);
@@ -146,13 +148,18 @@ public sealed class WindowTests : IAsyncDisposable
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Click(Get<Button>("Save"));
         Assert.Contains("“영화 서버”에서 쓰고 있습니다", Get<TextBlock>("ProblemText").Text);
+        // Ports are not among the drives.
         window.GoHome();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain("포트 추가", Texts());
+        Assert.Empty(window.GetVisualDescendants().OfType<ToggleSwitch>());
+        Click(Get<Button>("OpenPorts"));
         window.GetVisualDescendants().OfType<ToggleSwitch>().Single().IsChecked = false;
         await Until(() => Texts().Contains("꺼짐"));
         Assert.False(ForwardMount.Taken(here));
         Click(Named("영화 서버 포트 고치기"));
         Click(Get<Button>("Remove"));
-        await Until(() => server.Forwards.Count == 0 && Get<TextBlock>("TopTitle").Text == "드라이브");
+        await Until(() => server.Forwards.Count == 0 && Get<TextBlock>("TopTitle").Text == "포트");
     }
 
     [AvaloniaFact]
@@ -216,8 +223,12 @@ public sealed class WindowTests : IAsyncDisposable
         var full = new Drives(SftpServer.Rclone, places);
         var second = new MainWindow(full, places);
         second.Show();
-        Assert.Equal(5, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
+        Assert.Equal(3, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
         Shot("8-servers", second);
+        second.GoPorts();
+        Shot("8-ports", second);
+        Assert.Equal(2, second.GetVisualDescendants().OfType<TextBlock>().Count(t => t.Text == "꺼짐"));
+        second.GoHome();
         // Its key file is not there.
         var broken = full.Settings.Servers[1];
         await full.SwitchAsync(broken.Drives[0], true);

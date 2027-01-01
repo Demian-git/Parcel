@@ -23,6 +23,7 @@ public abstract class Page : UserControl
 public partial class MainWindow : Window
 {
     readonly HomePage home;
+    readonly PortsPage ports;
     readonly RoomPage room;
     readonly DispatcherTimer pace = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly DispatcherTimer look = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -42,13 +43,16 @@ public partial class MainWindow : Window
         (Drives, Places) = (drives, places);
         InitializeComponent();
         home = new HomePage(this);
+        ports = new PortsPage(this);
         Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads, new RoomHost(kind => typeof(MainWindow).Assembly.GetManifestResourceStream($"parcel-room-{kind}.gz")));
         room = new RoomPage(this);
         Link(OpenHome, "IconDrive", "드라이브");
+        Link(OpenPorts, "IconPort", "포트");
         Link(OpenRoom, "IconRoom", "방");
         Link(AddServer, "IconPlus", "서버 추가");
         Link(OpenSettings, "IconSettings", "설정");
         OpenHome.Click += (_, _) => GoHome();
+        OpenPorts.Click += (_, _) => GoPorts();
         OpenRoom.Click += (_, _) => GoRoom();
         // Progress is measured once a second, and only while something moves.
         pace.Tick += (_, _) =>
@@ -61,7 +65,7 @@ public partial class MainWindow : Window
         pace.Start();
         AddServer.Click += (_, _) => Go(new ServerPage(this, null));
         OpenSettings.Click += (_, _) => Go(new SettingsPage(this));
-        KeyDown += (_, e) => { if (e.Key == Key.Escape && Page.Content != home) { GoHome(); e.Handled = true; } };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape && Page.Content != home) { if (Page.Content is PortPage) GoPorts(); else GoHome(); e.Handled = true; } };
         // Only a window that is seen asks how the drives are, and never the servers.
         look.Tick += async (_, _) => { if (IsVisible && WindowState != WindowState.Minimized) await Drives.RefreshAsync(); };
         look.Start();
@@ -72,6 +76,7 @@ public partial class MainWindow : Window
     public MainWindow() : this(new Drives(new Rclone("rclone"), new Places()), new Places()) { }
 
     public void GoHome() => Go(home);
+    public void GoPorts() => Go(ports);
     public void GoRoom() => Go(room);
 
     /// <summary>What a first start needs before there can be drives.</summary>
@@ -104,7 +109,8 @@ public partial class MainWindow : Window
             }
         }
         foreach (var link in ServerLinks.Children) link.Classes.Set("on", page?.About is { } about && about.Id.Equals(link.Tag));
-        OpenHome.Classes.Set("on", page is HomePage or DrivePage or PortPage);
+        OpenHome.Classes.Set("on", page is HomePage or DrivePage);
+        OpenPorts.Classes.Set("on", page is PortsPage or PortPage);
         OpenRoom.Classes.Set("on", page is RoomPage);
         var asked = Rooms.Room?.Transfers.Count(t => t is { Outgoing: false, State: TransferState.Offered }) ?? 0;
         if (asked != shown) Link(OpenRoom, "IconRoom", (shown = asked) > 0 ? $"방 ({asked})" : "방");
