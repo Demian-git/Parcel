@@ -30,20 +30,25 @@ public sealed class UpdaterTests : IDisposable
             while (server.IsListening)
             {
                 var c = await server.GetContextAsync();
-                if (files.TryGetValue(c.Request.Url!.AbsolutePath[1..], out var body))
+                try
                 {
-                    if (ranges && c.Request.Headers["Range"] is { } range)
+                    if (files.TryGetValue(c.Request.Url!.AbsolutePath[1..], out var body))
                     {
-                        var ends = range["bytes=".Length..].Split('-').Select(int.Parse).ToArray();
-                        c.Response.StatusCode = 206;
-                        c.Response.Headers["Content-Range"] = $"bytes {ends[0]}-{ends[1]}/{body.Length}";
-                        body = body[ends[0]..(ends[1] + 1)];
+                        if (ranges && c.Request.Headers["Range"] is { } range)
+                        {
+                            var ends = range["bytes=".Length..].Split('-').Select(int.Parse).ToArray();
+                            c.Response.StatusCode = 206;
+                            c.Response.Headers["Content-Range"] = $"bytes {ends[0]}-{ends[1]}/{body.Length}";
+                            body = body[ends[0]..(ends[1] + 1)];
+                        }
+                        if (c.Request.Url.AbsolutePath.EndsWith(".exe")) sent += body.Length;
+                        c.Response.OutputStream.Write(body);
                     }
-                    if (c.Request.Url.AbsolutePath.EndsWith(".exe")) sent += body.Length;
-                    c.Response.OutputStream.Write(body);
+                    else c.Response.StatusCode = 404;
+                    c.Response.Close();
                 }
-                else c.Response.StatusCode = 404;
-                c.Response.Close();
+                // The app hung up on an answer it has no use for: Windows tells so here, Linux does not.
+                catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException) { c.Response.Abort(); }
             }
         });
     }
