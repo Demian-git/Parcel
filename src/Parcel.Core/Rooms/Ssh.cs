@@ -291,7 +291,7 @@ public sealed class RoomHost(Func<string, Stream?> program, Version version, str
             using (var source = program(kind) ?? throw new InvalidOperationException("이 앱에 방 서버가 들어 있지 않습니다.")) await source.CopyToAsync(packed, limit.Token);
             // Replaced, not written over: an older one may be running. And a program whose file is replaced while it starts breaks off,
             // which could happen when two come at once, so what runs here is a file of its own.
-            var (code, answer, wrong) = await link.AskAsync(Shell(folder, $"umask 077; N=\"$D/new.$$\"; mkdir -p \"$D\" && gzip -dc > \"$N\" && chmod 700 \"$N\" && {{ ln \"$N\" \"$N.a\" 2>/dev/null || cp -p \"$N\" \"$N.a\"; }} && mv -f \"$N.a\" \"$D/parcel-room\" && echo {version} > \"$D/version\" && \"$N\" renew {place}; E=$?; rm -f \"$N\" \"$N.a\"; exit $E"), packed.ToArray(), limit.Token);
+            var (code, answer, wrong) = await link.AskAsync(Shell(folder, $"umask 077; N=\"$D/new.$$\"; mkdir -p \"$D\" && chmod 700 \"$D\" && gzip -dc > \"$N\" && chmod 700 \"$N\" && {{ ln \"$N\" \"$N.a\" 2>/dev/null || cp -p \"$N\" \"$N.a\"; }} && mv -f \"$N.a\" \"$D/parcel-room\" && echo {version} > \"$D/version\" && \"$N\" renew {place}; E=$?; rm -f \"$N\" \"$N.a\"; exit $E"), packed.ToArray(), limit.Token);
             if (code != 0) throw new InvalidOperationException("서버에서 방을 준비하지 못했습니다. " + Last(wrong.Trim().Length > 0 ? wrong : answer));
         }
         catch (RefusedException e) { throw new RefusedException(e.Message + (e.Message == SshDoor.NoRoom ? " 서버 설정에서 사용자 이름과 비밀키를 확인하세요." : "")); }

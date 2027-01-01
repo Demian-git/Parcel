@@ -147,6 +147,7 @@ public sealed class SshRoomTests : IAsyncDisposable
         b.Room!.Fetch(b.Room!.Shelf[0]);
         await Until(() => b.Room!.Transfers is [{ State: TransferState.Done }], "fetched");
         Assert.Equal(File.ReadAllBytes(file), File.ReadAllBytes(Path.Combine(sshd.Home, "나리", "함께.bin")));
+        foreach (var name in Accounts) Assert.Equal("700", (await SudoAsync("stat", "-c", "%a", $"/home/{name}/.local/share/parcel-room")).Trim());
         Assert.Equal("", (await SudoAsync("find", $"/home/{Accounts[0]}/.local/share/parcel-room/shelf", "-type", "f")).Trim());
 
         // A service that nobody logs in to gets nothing from the room.
