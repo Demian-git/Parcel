@@ -1,9 +1,13 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Parcel.Core;
@@ -59,6 +63,13 @@ public sealed class RoomWindowTests : RoomTests
         Click(Get<Button>("Open"));
         await See(() => window.Rooms.Room is not null && Get<StackPanel>("Inside").IsVisible);
         Shot("room-3-alone");
+        // Alone, what is dragged here can only be put into the room.
+        var hint = await HoldAsync(Make("혼자.txt", 10));
+        Drag(RawDragEventType.DragEnter, hint, new Point(600, 500));
+        Assert.Equal(["방에 올려 두기"], Fields().Keys);
+        Shot("room-3-drop");
+        Drag(RawDragEventType.DragLeave, hint, new Point(-5, -5));
+        await See(() => Fields().Count == 0);
 
         var invite = Invite.Parse(Get<SelectableTextBlock>("InviteText").Text!)!;
         var (b, c) = (await EnterAsync(invite, "나리"), await EnterAsync(invite, "다온", straight: false));
@@ -66,8 +77,40 @@ public sealed class RoomWindowTests : RoomTests
         var mine = window.Rooms.Room!;
         var (film, photos) = (Make("여행 영상.mp4", 30_000_000), Make("가족 사진/1.jpg", 2_400_000));
         await b.OfferAsync(b.Peers.Where(p => p.Name == "가람"), [film]);
-        await mine.OfferAsync(mine.Peers, [Path.GetDirectoryName(photos)!]);
-        await mine.LeaveAsync([Make("회의록.docx", 84_000)], TimeSpan.FromDays(1));
+
+        // Dragged over any page of the window. A folder and a file at once, to everybody.
+        Click(Get<Button>("OpenHome"));
+        var both = await HoldAsync(Path.GetDirectoryName(photos)!, Make("지도.png", 1_200_000));
+        Drag(RawDragEventType.DragEnter, both, new Point(100, 300));
+        Drag(RawDragEventType.DragOver, both, new Point(100, 300));
+        Assert.Equal(new[] { "모두에게", "나리", "다온", "방에 올려 두기" }.Order(), Fields().Keys.Order());
+        Drag(RawDragEventType.DragOver, both, Fields()["나리"]);
+        Shot("room-4-drop");
+        Drag(RawDragEventType.Drop, both, Fields()["모두에게"]);
+        await See(() => mine.Transfers.Count(t => t is { Outgoing: true, Files: 2 }) == 2);
+        Assert.Empty(Fields());
+        Assert.True(Get<StackPanel>("Inside").IsEffectivelyVisible);
+        // To one.
+        var one = await HoldAsync(Make("메모.txt", 20));
+        Drag(RawDragEventType.DragOver, one, new Point(100, 300));
+        Drag(RawDragEventType.Drop, one, Fields()["다온"]);
+        await See(() => mine.Transfers.Any(t => t is { Name: "메모.txt", Peer.Name: "다온" }));
+        Assert.DoesNotContain(mine.Transfers, t => t is { Name: "메모.txt", Peer.Name: "나리" });
+        // Beside the fields, and what is no file, nothing happens.
+        Drag(RawDragEventType.DragOver, one, new Point(100, 300));
+        Drag(RawDragEventType.Drop, one, new Point(3, 3));
+        var words = new DataTransfer();
+        words.Add(DataTransferItem.CreateText("글"));
+        Drag(RawDragEventType.DragOver, words, new Point(300, 300));
+        Assert.Empty(Fields());
+        Assert.Equal(3, mine.Transfers.Count(t => t.Outgoing));
+        // Into the room, for the time that is set there.
+        Get<ComboBox>("Time").SelectedIndex = 4;
+        var paper = await HoldAsync(Make("회의록.docx", 84_000));
+        Drag(RawDragEventType.DragOver, paper, new Point(300, 300));
+        Drag(RawDragEventType.Drop, paper, Fields()["방에 올려 두기"]);
+        await See(() => mine.Shelf.Length == 1);
+        Assert.InRange(mine.Shelf[0].Until - DateTime.UtcNow, TimeSpan.FromHours(71), TimeSpan.FromHours(73));
         await b.LeaveAsync([Make("설치 파일.zip", 9_300_000)], TimeSpan.FromHours(6));
         await See(() => mine.Shelf.Length == 2 && Texts().Any(t => t!.StartsWith("나리 님이 보내려고 합니다")));
         Assert.Equal("방 (1)", AutomationProperties.GetName(Get<Button>("OpenRoom")));
@@ -105,6 +148,24 @@ public sealed class RoomWindowTests : RoomTests
     IEnumerable<string?> Texts() => window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is not null).Select(t => t.Text);
     T Get<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
     Button Named(string name) => window.GetVisualDescendants().OfType<Button>().Last(b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == name);
+
+    /// <summary>Where the places to drop something are, by name. None while nothing is dragged.</summary>
+    Dictionary<string, Point> Fields() => window.GetVisualDescendants().OfType<DropSheet>().Single() is { IsVisible: true } sheet
+        ? sheet.GetVisualDescendants().OfType<Panel>().Where(p => AutomationProperties.GetName(p) is { Length: > 0 }).ToDictionary(p => AutomationProperties.GetName(p)!, p => p.TranslatePoint(new Point(p.Bounds.Width / 2, p.Bounds.Height / 2), window)!.Value) : [];
+
+    async Task<DataTransfer> HoldAsync(params string[] paths)
+    {
+        var held = new DataTransfer();
+        foreach (var path in paths)
+            held.Add(DataTransferItem.CreateFile(Directory.Exists(path) ? (IStorageItem)(await window.StorageProvider.TryGetFolderFromPathAsync(path))! : (await window.StorageProvider.TryGetFileFromPathAsync(path))!));
+        return held;
+    }
+
+    void Drag(RawDragEventType what, IDataTransfer held, Point at)
+    {
+        window.DragDrop(at, what, held, DragDropEffects.Copy);
+        Dispatcher.UIThread.RunJobs();
+    }
 
     static void Click(Button button)
     {

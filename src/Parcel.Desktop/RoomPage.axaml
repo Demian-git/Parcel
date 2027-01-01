@@ -57,6 +57,13 @@
         </Grid>
       </Border>
 
+      <Panel x:Name="DropHint" Height="96">
+        <StackPanel Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="20,0">
+          <TextBlock Classes="h4" TextAlignment="Center" TextWrapping="Wrap" Text="파일이나 폴더를 잡아서 이 창 위로 끌어오세요" />
+          <TextBlock Classes="small wrap" TextAlignment="Center" Text="놓을 곳이 나타납니다. 여러 개를 한꺼번에 놓아도 됩니다." />
+        </StackPanel>
+      </Panel>
+
       <Border x:Name="TransferCard" Classes="card" IsVisible="False">
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto" Margin="20,10,12,10" Height="30">
@@ -71,23 +78,20 @@
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto" Margin="20,10,12,10" Height="30">
             <TextBlock Classes="h4" Text="방에 있는 사람" VerticalAlignment="Center" />
-            <Button x:Name="SendAll" Grid.Column="1" Classes="link" Content="모두에게 보내기" />
           </Grid>
           <TextBlock x:Name="Alone" Classes="small wrap" Margin="20,0,20,18" Text="아직 혼자입니다. 초대를 복사해서 함께할 사람에게 보내세요." />
           <StackPanel x:Name="People" />
-          <TextBlock x:Name="PeopleHint" Classes="small wrap" FontSize="12" Foreground="{StaticResource Faint}" Margin="20,8,20,14" Text="파일을 사람 위에 끌어다 놓아도 됩니다." />
         </StackPanel>
       </Border>
 
       <Border x:Name="ShelfCard" Classes="card">
         <StackPanel>
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4" Margin="20,10,12,10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" Margin="20,10,14,10">
             <StackPanel Spacing="2" VerticalAlignment="Center">
               <TextBlock Classes="h4" Text="방에 올려 둔 파일" />
               <TextBlock x:Name="ShelfNote" Classes="small wrap" />
             </StackPanel>
             <ComboBox x:Name="Time" Grid.Column="1" Width="124" Height="32" MinHeight="32" VerticalAlignment="Center" AutomationProperties.Name="올린 파일이 사라지는 때" ToolTip.Tip="올리고 이 시간이 지나면 서버에서 사라집니다" />
-            <Button x:Name="Put" Grid.Column="2" Classes="link" VerticalAlignment="Center" Content="올리기" />
           </Grid>
           <StackPanel x:Name="ShelfList" />
         </StackPanel>

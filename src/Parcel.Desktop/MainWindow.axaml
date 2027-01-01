@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Parcel.Desktop.MainWindow" Title="Parcel" Icon="avares://Parcel/Assets/icon.ico"
         Width="920" Height="640" MinWidth="680" MinHeight="440" WindowStartupLocation="CenterScreen">
+  <Panel x:Name="All">
   <Grid ColumnDefinitions="208,*">
     <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource LineQuiet}" BorderThickness="0,0,1,0">
       <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="10,18,10,12">
@@ -31,4 +32,5 @@
       </ScrollViewer>
     </Grid>
   </Grid>
+  </Panel>
 </Window>

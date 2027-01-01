@@ -55,11 +55,10 @@ public partial class RoomPage : Page
             await window.Rooms.LeaveAsync();
         };
         Clear.Click += (_, _) => window.Rooms.Room?.Clear();
-        Offer(SendAll, () => window.Rooms.Room?.Peers ?? []);
-        Pick(Put, paths => LeaveAsync(paths));
-        Drop(ShelfCard, LeaveAsync, () => window.Rooms.Room is not null);
+        DropHint.Children.Insert(0, DropSheet.Dashed());
         Time.ItemsSource = Times.Select(t => t.Text + " 동안").ToList();
-        Time.SelectedIndex = 3;
+        Time.SelectedIndex = Array.FindIndex(Times, t => t.Time == window.KeepFor);
+        Time.SelectionChanged += (_, _) => { if (Time.SelectedIndex >= 0) window.KeepFor = Times[Time.SelectedIndex].Time; };
         ShelfNote.Text = "정한 시간이 지나면 사라집니다. 나중에 온 사람도 받을 수 있습니다.";
     }
 
@@ -106,13 +105,11 @@ public partial class RoomPage : Page
         if (transfers.All(t => t.Over)) { Leave.Classes.Remove("danger"); Leave.Content = "나가기"; }
 
         Show(TransferList, transfers.Select(t => t.Id), id => new TransferRow(this, room, transfers.First(t => t.Id == id)));
-        Show(People, peers.Select(p => p.Id), id => new PeerRow(this, room, peers.First(p => p.Id == id)));
+        Show(People, peers.Select(p => p.Id), id => new PeerRow(peers.First(p => p.Id == id)));
         Show(ShelfList, shelf.Select(l => "shelf " + l.Id), id => new ShelfRow(room, shelf.First(l => "shelf " + l.Id == id)));
         TransferCard.IsVisible = transfers.Length > 0;
         Clear.IsVisible = transfers.Any(t => t.Over);
         Alone.IsVisible = peers.Length == 0;
-        PeopleHint.IsVisible = peers.Length > 0;
-        SendAll.IsVisible = peers.Length > 1;
     }
 
     /// <summary>A room can be made on any server that is in Parcel already.</summary>
@@ -148,45 +145,6 @@ public partial class RoomPage : Page
         }
     }
 
-    // ---- Choosing files
-
-    async Task LeaveAsync(IReadOnlyCollection<string> paths)
-    {
-        if (window.Rooms.Room is { } room && Time.SelectedItem is string time) await room.LeaveAsync(paths, Times.First(t => time == t.Text + " 동안").Time);
-    }
-
-    void Offer(Button button, Func<IEnumerable<Peer>> to) => Pick(button, paths => window.Rooms.Room?.OfferAsync(to(), paths) ?? Task.CompletedTask);
-
-    /// <summary>A button that asks for files or for folders: Windows has no window for both.</summary>
-    static void Pick(Button button, Func<IReadOnlyCollection<string>, Task> then)
-    {
-        var (files, folders) = (new MenuItem { Header = "파일 고르기" }, new MenuItem { Header = "폴더 고르기" });
-        files.Click += async (_, _) => await Then((await Storage().OpenFilePickerAsync(new FilePickerOpenOptions { Title = "보낼 파일", AllowMultiple = true })).Cast<IStorageItem>());
-        folders.Click += async (_, _) => await Then(await Storage().OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "보낼 폴더", AllowMultiple = true }));
-        button.Flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { files, folders } };
-        IStorageProvider Storage() => TopLevel.GetTopLevel(button)!.StorageProvider;
-        Task Then(IEnumerable<IStorageItem> items) => items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList() is { Count: > 0 } paths ? then(paths) : Task.CompletedTask;
-    }
-
-    static void Drop(Control on, Func<IReadOnlyCollection<string>, Task> then, Func<bool> may)
-    {
-        DragDrop.SetAllowDrop(on, true);
-        on.AddHandler(DragDrop.DragOverEvent, (_, e) =>
-        {
-            var good = may() && e.DataTransfer.Contains(DataFormat.File);
-            e.DragEffects = good ? DragDropEffects.Copy : DragDropEffects.None;
-            on.Classes.Set("over", good);
-            e.Handled = true;
-        });
-        on.AddHandler(DragDrop.DragLeaveEvent, (_, _) => on.Classes.Remove("over"));
-        on.AddHandler(DragDrop.DropEvent, async (_, e) =>
-        {
-            on.Classes.Remove("over");
-            e.Handled = true;
-            if (may() && e.DataTransfer.TryGetFiles()?.Select(i => i.TryGetLocalPath()).OfType<string>().ToList() is { Count: > 0 } paths) await then(paths);
-        });
-    }
-
     // ---- Rows
 
     internal static string Size(long bytes) => bytes switch
@@ -195,6 +153,13 @@ public partial class RoomPage : Page
     };
 
     internal static string Span(TimeSpan t) => t.TotalDays >= 2 ? $"{t.TotalDays:0}일" : t.TotalHours >= 2 ? $"{t.TotalHours:0}시간" : t.TotalMinutes >= 2 ? $"{t.TotalMinutes:0}분" : $"{Math.Max(1, (int)t.TotalSeconds)}초";
+
+    internal static string Text(TimeSpan time) => Times.First(t => t.Time == time).Text;
+
+    internal static TextBlock Initial(string name) => new()
+    {
+        Text = new System.Globalization.StringInfo(name).SubstringByTextElements(0, 1), FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+    };
 
     static string Amount(int files, long total) => $"{(files == 0 ? "빈 폴더" : $"파일 {files}개")}, {Size(total)}";
 
@@ -233,29 +198,20 @@ public partial class RoomPage : Page
     {
         readonly Peer peer;
         readonly TextBlock word = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        readonly TextBlock initial;
         readonly Border badge;
-        readonly Button send;
 
-        public PeerRow(RoomPage page, Room room, Peer peer) : base(new TextBlock { FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center })
+        public PeerRow(Peer peer) : base(Initial(peer.Name))
         {
             this.peer = peer;
-            initial = (TextBlock)((Border)View.Children[0]).Child!;
             Detail.IsVisible = false;
             var dot = new TextBlock { Text = "●", FontSize = 8, VerticalAlignment = VerticalAlignment.Center };
             badge = new Border { Classes = { "badge" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { dot, word } } };
             Buttons.Children.Add(badge);
-            send = Add("보내기", "", () => { });
-            page.Offer(send, () => [peer]);
-            View.Background = Brushes.Transparent;
-            Drop(View, paths => room.OfferAsync([peer], paths), () => true);
         }
 
         public override void Show()
         {
             Title.Text = peer.Name;
-            AutomationProperties.SetName(send, $"{peer.Name}에게 보내기");
-            initial.Text = new System.Globalization.StringInfo(peer.Name).SubstringByTextElements(0, 1);
             var (say, look, tip) = peer.State switch
             {
                 PeerState.Direct => ("직접 연결", "good", "파일이 이 PC에서 그 PC로 바로 갑니다"),

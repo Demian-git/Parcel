@@ -88,8 +88,6 @@
       <Setter Property="CornerRadius" Value="12" />
       <Setter Property="ClipToBounds" Value="True" />
     </Style>
-    <Style Selector="Border.card.over"><Setter Property="BorderBrush" Value="{StaticResource Primary}" /></Style>
-    <Style Selector="Grid.over"><Setter Property="Background" Value="{StaticResource PrimaryTint}" /></Style>
     <Style Selector="ProgressBar">
       <Setter Property="Height" Value="4" /><Setter Property="MinHeight" Value="4" /><Setter Property="CornerRadius" Value="2" />
       <Setter Property="Foreground" Value="{StaticResource Primary}" /><Setter Property="Background" Value="{StaticResource LineQuiet}" />

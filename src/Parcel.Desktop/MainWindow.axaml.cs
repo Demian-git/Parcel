@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     public Drives Drives { get; }
     public Places Places { get; }
     public RoomKeeper Rooms { get; }
+    /// <summary>How long what is put into a room stays there.</summary>
+    internal TimeSpan KeepFor { get; set; } = TimeSpan.FromDays(1);
     internal Update? Update { get; private set; }
     public event Action? Quit;
 
@@ -46,6 +48,7 @@ public partial class MainWindow : Window
         ports = new PortsPage(this);
         Rooms = new RoomKeeper(drives.Settings, drives.Save, places.Downloads, new RoomHost(kind => typeof(MainWindow).Assembly.GetManifestResourceStream($"parcel-room-{kind}.gz")));
         room = new RoomPage(this);
+        All.Children.Add(new DropSheet(this));
         Link(OpenHome, "IconDrive", "드라이브");
         Link(OpenPorts, "IconPort", "포트");
         Link(OpenRoom, "IconRoom", "방");
